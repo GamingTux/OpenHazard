@@ -211,7 +211,7 @@
 
     .gallery {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 440px), 1fr));
       gap: 20px;
     }
 
@@ -364,18 +364,19 @@
   <main class="container">
     <section class="hero">
       <div class="badge-row">
-        <span class="pill">64-Bit Native Vulkan</span>
+        <span class="pill">v1.1.0 · Zero-FBO Direct-FX Vulkan</span>
         <span class="pill blue">Singleplayer + Holomatch MP + Dedicated</span>
         <span class="pill teal">Linux · macOS · Windows · Pi 4/5</span>
       </div>
       <h1>Star Trek: Voyager – Elite Force,<br />Rebuilt for Modern 64-Bit Vulkan</h1>
       <p class="subtitle">
         <strong>OpenHazard</strong> unifies Singleplayer, Holomatch Multiplayer, and the Dedicated Server
-        on one clean 64-bit engine and Vulkan renderer — with built-in Bink cutscenes, native ARM64/x86_64
-        QVM JIT, OpenAL 3D audio, and Raspberry Pi 5 TBDR optimizations.
+        on one clean 64-bit engine and <strong>Zero-FBO Direct-FX</strong> Vulkan renderer — delivering
+        normal maps, volumetric light-shafts, fake-bloom, contact shadows, filmic tonemapping, built-in Bink
+        cutscenes, and OpenAL 3D HRTF at <strong>40–60 FPS @ 1080p on Raspberry Pi 5</strong>.
       </p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="https://github.com/GamingTux/OpenHazard/releases/latest">Download Portable Release</a>
+        <a class="btn btn-primary" href="https://github.com/GamingTux/OpenHazard/releases/latest">Download v1.1.0 Portable Release</a>
         <a class="btn btn-secondary" href="https://github.com/GamingTux/OpenHazard">View Source on GitHub</a>
       </div>
       <div class="notice">
@@ -385,47 +386,55 @@
     </section>
 
     <section id="screenshots">
-      <h2>Live on Raspberry Pi 5 (1920×1080 Vulkan)</h2>
-      <p class="section-lead">Running natively on Broadcom VideoCore VII (Mesa V3DV) with 4× MSAA, half-res bloom, per-pixel dynamic lights, and 16:9 widescreen UI.</p>
+      <h2>Live on Raspberry Pi 5 (1920×1080 Zero-FBO Direct-FX)</h2>
+      <p class="section-lead">Running natively on Broadcom VideoCore VII (Mesa V3DV) with on-chip 4× MSAA, 16× AF, 2× HD ASTC textures, tangent-space normal maps, zero-FBO fake-bloom, filmic tonemapping, and a native LCARS Direct-FX setup menu.</p>
       <div class="gallery">
         <figure class="shot">
-          <img src="images/sp-borg2-vulkan.jpg" alt="OpenHazard Singleplayer Borg Cube running on Raspberry Pi 5 Vulkan" loading="lazy" />
-          <figcaption><strong>Singleplayer (<code>borg2</code>)</strong> — 4× MSAA, Alpha-to-Coverage, Half-Res Bloom &amp; Per-Pixel Dynamic Lights (~70 FPS @ 1080p on Pi 5).</figcaption>
+          <img src="images/sp-borg2-vulkan.jpg" alt="OpenHazard Singleplayer Borg Cube running Zero-FBO Direct-FX on Raspberry Pi 5" loading="lazy" />
+          <figcaption><strong>Singleplayer (<code>borg2</code>)</strong> — Zero-FBO Direct-FX: 4× MSAA + Alpha-to-Coverage, 2× HD ASTC textures, normal-mapped micro-relief, fake-bloom halos &amp; enhanced entity lighting (40 FPS @ 1080p on Pi 5).</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="images/sp-vanilla-vs-direct-fx.jpg" alt="F8 Live Comparison: Vanilla 2000 vs OpenHazard Direct-FX on Raspberry Pi 5" loading="lazy" />
+          <figcaption><strong>Instant F8 A/B Comparison</strong> — Press <code>F8</code> anytime in-game to switch live between authentic <strong>Vanilla 2000</strong> and <strong>OpenHazard Direct-FX + 2× HD ASTC</strong>.</figcaption>
+        </figure>
+        <figure class="shot">
+          <img src="images/ui-openhazard-setup.jpg" alt="OpenHazard Native LCARS Direct-FX Setup Menu" loading="lazy" />
+          <figcaption><strong>Native LCARS OpenHazard Setup</strong> — Bilingual (DE/EN) in-game menu for every Zero-FBO Direct-FX toggle (live preview without restarts), ASTC textures, Hor+ widescreen FOV &amp; OpenAL 3D HRTF.</figcaption>
         </figure>
         <figure class="shot">
           <img src="images/mp-holomatch-16x9.jpg" alt="OpenHazard Holomatch Multiplayer 16:9 menu on Raspberry Pi 5" loading="lazy" />
-          <figcaption><strong>Holomatch Multiplayer</strong> — Native 16:9 widescreen UI, 100% retail QVM server compatibility, and active community master servers.</figcaption>
+          <figcaption><strong>Holomatch Multiplayer</strong> — Native 16:9 widescreen UI, 100% retail QVM server compatibility via native ARM64/x86_64 JIT, and active community master servers.</figcaption>
         </figure>
       </div>
     </section>
 
     <section id="features">
-      <h2>Engine Highlights</h2>
-      <p class="section-lead">One unified codebase for desktop PCs, Apple Silicon Macs, and ARM64 single-board computers.</p>
+      <h2>Engine &amp; Direct-FX Highlights</h2>
+      <p class="section-lead">Maximum visual fidelity on tile-based GPUs without slow offscreen FBO copies — one unified codebase for desktop PCs, Apple Silicon Macs, and ARM64 SBCs.</p>
       <div class="grid">
         <div class="card">
-          <h3>Unified SP + MP + Dedicated</h3>
-          <p><code>openhazard-sp</code>, <code>openhazard-mp</code>, and <code>openhazard-ded</code> share the exact same 64-bit engine and <code>renderer_vulkan</code> library. Retail QVMs run unaltered for full online server compatibility.</p>
+          <h3>Zero-FBO Direct-FX Pipeline</h3>
+          <p>On-chip 4× MSAA + Alpha-to-Coverage, tangent-space normal maps with crevice micro-AO &amp; heightmap relief, zero-subpass Filmic S-curve tonemapping, and 3-op IGN anti-banding dither — zero offscreen DRAM round-trips.</p>
         </div>
         <div class="card">
-          <h3>Built-in Bink Cutscenes</h3>
-          <p>A minimal, statically linked LGPLv2.1+ FFmpeg 7.1.1 Bink-only decoder is embedded into <code>openhazard-sp</code> — intro and mission <code>.bik</code> videos work out of the box with zero external FFmpeg dependencies.</p>
+          <h3>Fake-Bloom, Light-Shafts &amp; Atmosphere</h3>
+          <p>Automatic BSP light extraction powers single-batch Z-tested Gaussian lamp halos, volumetric ceiling light-shaft cones, room-tinted depth-sliced air haze, soft radial floor contact shadows, and dynamic-light edge glow.</p>
         </div>
         <div class="card">
-          <h3>Modern Vulkan + TBDR Tuning</h3>
-          <p>4× MSAA, Alpha-to-Coverage, Per-Pixel Dlights, Half-Res Bloom Pyramid, zero-load TBDR layouts, zero-shader <code>vkCmdCopyImage</code> swapchain fastpath, pure-depth mode, and low-latency <code>MAILBOX</code> pacing.</p>
+          <h3>Dynamic Entity Sheen &amp; 2× HD ASTC</h3>
+          <p>Zero-GPU-cost Half-Lambert wrap, grazing rim light, and view-reflection Fresnel metallic sheen on Borg &amp; weapons, paired with native hardware-ASTC KTX1 2× HD texture packs (~70% less VRAM) and 16× AF.</p>
         </div>
         <div class="card">
-          <h3>Universal ARM64 &amp; 16 KB Pages</h3>
-          <p>Portable ARMv8.0-A baseline with 64 KB ELF alignment and dynamic page-size <code>vm_aarch64.c</code> JIT — one Linux ARM64 binary runs on Raspberry Pi 4 (4 KB), Pi 5 (16 KB), RK3588, and 64 KB kernels.</p>
+          <h3>Unified SP + MP + Built-in Bink</h3>
+          <p><code>openhazard-sp</code>, <code>openhazard-mp</code>, and <code>openhazard-ded</code> share one 64-bit Vulkan engine with statically linked LGPLv2.1+ FFmpeg Bink cutscenes, Hor+ widescreen FOV, and 100% retail QVM multiplayer compatibility.</p>
         </div>
         <div class="card">
-          <h3>GPU Auto-Tune Profiles</h3>
-          <p>Automatically adapts MSAA, anisotropy, and bloom caps for Raspberry Pi 4 (<code>V3D 4.x</code>), Raspberry Pi 5 (<code>V3D 7.x</code>), and CPU software rasterizers — while desktop GPUs run at full fidelity (<code>r_gpuAutoTune 0</code> to override).</p>
+          <h3>Universal ARM64 &amp; Pi 5 Auto-Tune</h3>
+          <p>Portable ARMv8.0-A baseline with 64 KB ELF alignment and dynamic page-size <code>vm_aarch64.c</code> JIT (4 / 16 / 64 KB kernels), multithreaded SMP (<code>r_smp 1</code>), and automatic Pi 4/5 Direct-FX GPU profiles.</p>
         </div>
         <div class="card">
-          <h3>OpenAL 3D Audio &amp; HTTP FastDL</h3>
-          <p>OpenAL Soft 3D spatial sound with accurate SP subtitle/dialog timing and automatic SDL fallback, plus dynamically loaded <code>libcurl</code> HTTP fast map downloads for Holomatch servers.</p>
+          <h3>OpenAL 3D HRTF &amp; HTTP FastDL</h3>
+          <p>OpenAL Soft binaural 3D headphone audio with accurate SP dialog/subtitle timing and SDL fallback, plus dynamically loaded <code>libcurl</code> HTTP fast map downloads for Holomatch servers.</p>
         </div>
       </div>
     </section>
