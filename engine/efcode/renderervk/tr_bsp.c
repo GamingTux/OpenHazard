@@ -2375,8 +2375,8 @@ Fake-Bloom halos. Nearby co-facing light faces are merged into a single smooth h
 */
 #define MAX_WORLD_BLOOM_HALOS 256
 
-static int R_WorldPointCluster( const vec3_t p ) {
-	mnode_t *node = s_worldData.nodes;
+int R_WorldPointCluster( const vec3_t p ) {
+	mnode_t *node = tr.world ? tr.world->nodes : s_worldData.nodes;
 	if ( !node ) {
 		return -1;
 	}
@@ -2575,34 +2575,64 @@ static void R_BuildWorldBloomHalos( void ) {
 			intensity = 0.58f;
 		}
 
-		// Spatially merge adjacent faces belonging to the same lamp fixture
-		for ( j = 0; j < count; j++ ) {
-			float d2 = DistanceSquared( tmp[j].origin, samplePos );
-			if ( d2 < 56.0f * 56.0f && DotProduct( tmp[j].normal, normal ) >= 0.30f ) {
-				VectorAdd( tmp[j].origin, samplePos, tmp[j].origin );
-				VectorScale( tmp[j].origin, 0.5f, tmp[j].origin );
-				tmp[j].radius = MIN( 62.0f, MAX( tmp[j].radius, radius ) + 3.0f );
-				if ( intensity > tmp[j].intensity ) {
-					tmp[j].intensity = intensity;
-					VectorCopy( col, tmp[j].color );
-				}
-				break;
+		// Precompute unobstructed volumetric light-shaft reach once at map load (0 ms runtime raycast)
+		{
+			float shaftLen = 0.0f;
+			float maxReach = 0.0f;
+			if ( normal[2] < -0.35f ) {
+				maxReach = Com_Clamp( 88.0f, 175.0f, radius * 3.3f );
+			} else if ( normal[2] <= 0.15f && sh->surfaceLight > 0.0f && radius >= 24.0f &&
+				!Q_stristr( sh->name, "lcars" ) && !Q_stristr( sh->name, "console" ) && !Q_stristr( sh->name, "panel" ) ) {
+				maxReach = Com_Clamp( 64.0f, 112.0f, radius * 2.1f );
 			}
-		}
-		if ( j < count ) {
-			continue;
-		}
-		if ( count >= MAX_WORLD_BLOOM_HALOS ) {
-			continue;
-		}
+			if ( maxReach > 0.0f && cluster >= 0 ) {
+				float step;
+				for ( step = 12.0f; step <= maxReach; step += 8.0f ) {
+					vec3_t probe;
+					VectorMA( samplePos, step, normal, probe );
+					if ( R_WorldPointCluster( probe ) < 0 ) {
+						break;
+					}
+					shaftLen = step;
+				}
+				if ( shaftLen < 30.0f ) {
+					shaftLen = 0.0f;
+				}
+			}
 
-		VectorCopy( samplePos, tmp[count].origin );
-		VectorCopy( normal, tmp[count].normal );
-		VectorCopy( col, tmp[count].color );
-		tmp[count].radius = radius;
-		tmp[count].intensity = intensity;
-		tmp[count].cluster = cluster;
-		count++;
+			// Spatially merge adjacent faces belonging to the same lamp fixture
+			for ( j = 0; j < count; j++ ) {
+				float d2 = DistanceSquared( tmp[j].origin, samplePos );
+				if ( d2 < 56.0f * 56.0f && DotProduct( tmp[j].normal, normal ) >= 0.30f ) {
+					VectorAdd( tmp[j].origin, samplePos, tmp[j].origin );
+					VectorScale( tmp[j].origin, 0.5f, tmp[j].origin );
+					tmp[j].radius = MIN( 62.0f, MAX( tmp[j].radius, radius ) + 3.0f );
+					if ( shaftLen > tmp[j].shaftLength ) {
+						tmp[j].shaftLength = shaftLen;
+					}
+					if ( intensity > tmp[j].intensity ) {
+						tmp[j].intensity = intensity;
+						VectorCopy( col, tmp[j].color );
+					}
+					break;
+				}
+			}
+			if ( j < count ) {
+				continue;
+			}
+			if ( count >= MAX_WORLD_BLOOM_HALOS ) {
+				continue;
+			}
+
+			VectorCopy( samplePos, tmp[count].origin );
+			VectorCopy( normal, tmp[count].normal );
+			VectorCopy( col, tmp[count].color );
+			tmp[count].radius = radius;
+			tmp[count].intensity = intensity;
+			tmp[count].shaftLength = shaftLen;
+			tmp[count].cluster = cluster;
+			count++;
+		}
 	}
 
 	if ( count > 0 ) {

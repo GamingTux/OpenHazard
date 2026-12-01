@@ -710,14 +710,489 @@ static void RB_RenderBloomHalos( void ) {
 }
 
 
+/*
+==================
+RB_RenderLightShafts
+
+Zero-FBO volumetric fake light-shaft cones under ceiling & wall lamps in ONE
+batched hardware depth-tested additive draw call. Uses precomputed BSP-clipped
+shaftLength from R_BuildWorldBloomHalos (zero runtime raycasts).
+==================
+*/
+static void RB_RenderLightShafts( void ) {
+	int i, drawn = 0;
+	float shaftIntensity;
+	const byte *pvs;
+	const worldBloomHalo_t *halos;
+	int numHalos;
+
+	if ( r_ohClassic && r_ohClassic->integer ) {
+		return;
+	}
+	if ( !r_lightShafts || !r_lightShafts->integer || !tr.lightShaftShader ) {
+		return;
+	}
+	if ( vk.renderPassIndex == RENDER_PASS_SCREENMAP || backEnd.isHyperspace ) {
+		return;
+	}
+	if ( !tr.world || !tr.world->bloomHalos || tr.world->numBloomHalos <= 0 ) {
+		return;
+	}
+
+	shaftIntensity = r_lightShaftsIntensity ? Com_Clamp( 0.0f, 1.5f, r_lightShaftsIntensity->value ) : 0.50f;
+	if ( shaftIntensity < 0.01f ) {
+		return;
+	}
+
+	backEnd.currentEntity = &tr.worldEntity;
+	backEnd.or = backEnd.viewParms.world;
+	tess.depthRange = DEPTH_RANGE_NORMAL;
+
+	Com_Memcpy( vk_world.modelview_transform, backEnd.viewParms.world.modelMatrix, sizeof( vk_world.modelview_transform ) );
+	vk_update_mvp( NULL );
+
+	pvs = ( tr.world->vis && tr.viewCluster >= 0 )
+		? ( tr.world->vis + tr.viewCluster * tr.world->clusterBytes ) : NULL;
+	halos = tr.world->bloomHalos;
+	numHalos = tr.world->numBloomHalos;
+
+	for ( i = 0; i < numHalos; i++ ) {
+		const worldBloomHalo_t *h = &halos[i];
+		vec3_t mid, toCam, side, p0, p1;
+		float dist, invDist, fwdDot, axisDot, angleFade, distFade, scale, w0, w1;
+		int r, g, b, ndx;
+		color4ub_t c;
+
+		if ( h->shaftLength < 30.0f ) {
+			continue;
+		}
+		if ( pvs && h->cluster >= 0 && !( pvs[ h->cluster >> 3 ] & ( 1 << ( h->cluster & 7 ) ) ) ) {
+			continue;
+		}
+
+		VectorMA( h->origin, h->shaftLength * 0.5f, h->normal, mid );
+		VectorSubtract( backEnd.viewParms.or.origin, mid, toCam );
+		dist = VectorLength( toCam );
+		if ( dist < 28.0f || dist > 1150.0f ) {
+			continue;
+		}
+		invDist = 1.0f / dist;
+
+		fwdDot = -DotProduct( toCam, backEnd.viewParms.or.axis[0] ) * invDist;
+		if ( fwdDot < 0.05f ) {
+			continue;
+		}
+
+		CrossProduct( h->normal, toCam, side );
+		if ( VectorNormalize( side ) < 0.001f ) {
+			continue;
+		}
+
+		axisDot = fabsf( DotProduct( h->normal, toCam ) * invDist );
+		angleFade = sqrtf( MAX( 0.0f, 1.0f - axisDot * axisDot ) );
+		if ( angleFade < 0.12f ) {
+			continue;
+		}
+
+		distFade = 1.0f;
+		if ( dist < 85.0f ) {
+			distFade = ( dist - 28.0f ) * ( 1.0f / 57.0f );
+		} else if ( dist > 650.0f ) {
+			distFade = ( 1150.0f - dist ) * ( 1.0f / 500.0f );
+		}
+
+		scale = 0.25f * shaftIntensity * h->intensity * angleFade * distFade;
+		r = (int)( h->color[0] * scale * 255.0f );
+		g = (int)( h->color[1] * scale * 255.0f );
+		b = (int)( h->color[2] * scale * 255.0f );
+		if ( r > 82 ) r = 82;
+		if ( g > 82 ) g = 82;
+		if ( b > 82 ) b = 82;
+		if ( r + g + b < 4 ) {
+			continue;
+		}
+
+		if ( !drawn ) {
+			RB_BeginSurface( tr.lightShaftShader, 0 );
+			drawn = 1;
+		}
+
+		RB_CHECKOVERFLOW( 4, 6 );
+#ifdef USE_VBO
+		tess.surfType = SF_TRIANGLES;
+#endif
+
+		VectorCopy( h->origin, p0 );
+		VectorMA( h->origin, h->shaftLength, h->normal, p1 );
+		w0 = h->radius * 0.44f;
+		w1 = h->radius * 1.15f;
+
+		c.rgba[0] = (byte)r;
+		c.rgba[1] = (byte)g;
+		c.rgba[2] = (byte)b;
+		c.rgba[3] = 255;
+
+		ndx = tess.numVertexes;
+		tess.xyz[ndx + 0][0] = p0[0] - side[0] * w0;
+		tess.xyz[ndx + 0][1] = p0[1] - side[1] * w0;
+		tess.xyz[ndx + 0][2] = p0[2] - side[2] * w0;
+
+		tess.xyz[ndx + 1][0] = p0[0] + side[0] * w0;
+		tess.xyz[ndx + 1][1] = p0[1] + side[1] * w0;
+		tess.xyz[ndx + 1][2] = p0[2] + side[2] * w0;
+
+		tess.xyz[ndx + 2][0] = p1[0] + side[0] * w1;
+		tess.xyz[ndx + 2][1] = p1[1] + side[1] * w1;
+		tess.xyz[ndx + 2][2] = p1[2] + side[2] * w1;
+
+		tess.xyz[ndx + 3][0] = p1[0] - side[0] * w1;
+		tess.xyz[ndx + 3][1] = p1[1] - side[1] * w1;
+		tess.xyz[ndx + 3][2] = p1[2] - side[2] * w1;
+
+		tess.texCoords[0][ndx + 0][0] = 0.0f; tess.texCoords[0][ndx + 0][1] = 0.0f;
+		tess.texCoords[0][ndx + 1][0] = 1.0f; tess.texCoords[0][ndx + 1][1] = 0.0f;
+		tess.texCoords[0][ndx + 2][0] = 1.0f; tess.texCoords[0][ndx + 2][1] = 1.0f;
+		tess.texCoords[0][ndx + 3][0] = 0.0f; tess.texCoords[0][ndx + 3][1] = 1.0f;
+
+		tess.vertexColors[ndx + 0] = c;
+		tess.vertexColors[ndx + 1] = c;
+		tess.vertexColors[ndx + 2] = c;
+		tess.vertexColors[ndx + 3] = c;
+
+		tess.indexes[tess.numIndexes + 0] = ndx + 0;
+		tess.indexes[tess.numIndexes + 1] = ndx + 1;
+		tess.indexes[tess.numIndexes + 2] = ndx + 2;
+		tess.indexes[tess.numIndexes + 3] = ndx + 0;
+		tess.indexes[tess.numIndexes + 4] = ndx + 2;
+		tess.indexes[tess.numIndexes + 5] = ndx + 3;
+
+		tess.numVertexes += 4;
+		tess.numIndexes += 6;
+	}
+
+	if ( drawn ) {
+		RB_EndSurface();
+	}
+}
+
+
+/*
+==================
+RB_RenderContactShadows
+
+Zero-FBO soft radial contact shadows grounded onto BSP floors beneath characters,
+Borg, and grounded props in ONE single batched Z-tested draw call. Deduplicates
+multi-part MD3 character entities (legs/torso/head/weapon) into a single clean shadow.
+==================
+*/
+typedef struct {
+	vec3_t	pos;
+	float	radius;
+	float	alpha;
+} contactShadow_t;
+
+#define MAX_CONTACT_SHADOWS 64
+
+void RB_RenderContactShadows( void ) {
+	contactShadow_t shadows[ MAX_CONTACT_SHADOWS ];
+	int numShadows = 0;
+	int i, j;
+
+	if ( r_ohClassic && r_ohClassic->integer ) {
+		return;
+	}
+	if ( !r_contactShadows || !r_contactShadows->integer || !tr.contactShadowShader ) {
+		return;
+	}
+	if ( r_shadows && r_shadows->integer >= 2 ) {
+		return; // stencil/projection shadows already active
+	}
+	if ( !tr.world || !tr.world->nodes || backEnd.refdef.num_entities <= 0 ) {
+		return;
+	}
+	if ( backEnd.isHyperspace || vk.renderPassIndex == RENDER_PASS_SCREENMAP ) {
+		return;
+	}
+	if ( backEnd.refdef.rdflags & RDF_NOWORLDMODEL ) {
+		return;
+	}
+
+	for ( i = 0; i < backEnd.refdef.num_entities; i++ ) {
+		const trRefEntity_t *ent = &backEnd.refdef.entities[i];
+		const model_t *mod;
+		vec3_t mins, maxs, toEnt;
+		float dist2, dist, rx, ry, rad, floorZ, feetZ, height, shRad, heightFade, distFade, shAlpha;
+		qboolean foundFloor = qfalse;
+
+		if ( ent->e.reType != RT_MODEL || !ent->e.hModel ) {
+			continue;
+		}
+		if ( ent->e.renderfx & ( RF_FIRST_PERSON | RF_DEPTHHACK | RF_NOSHADOW ) ) {
+			continue;
+		}
+		if ( ( ent->e.renderfx & RF_THIRD_PERSON ) && ( backEnd.viewParms.portalView == PV_NONE ) ) {
+			continue;
+		}
+
+		mod = R_GetModelByHandle( ent->e.hModel );
+		if ( !mod || mod->type == MOD_BRUSH || mod->type == MOD_BAD ) {
+			continue;
+		}
+
+		dist2 = DistanceSquared( backEnd.viewParms.or.origin, ent->e.origin );
+		if ( dist2 > 920.0f * 920.0f ) {
+			continue;
+		}
+
+		VectorSubtract( ent->e.origin, backEnd.viewParms.or.origin, toEnt );
+		if ( DotProduct( toEnt, backEnd.viewParms.or.axis[0] ) < -48.0f ) {
+			continue;
+		}
+
+		R_ModelBounds( ent->e.hModel, mins, maxs );
+		rx = ( maxs[0] - mins[0] ) * 0.5f;
+		ry = ( maxs[1] - mins[1] ) * 0.5f;
+		rad = MAX( rx, ry );
+		if ( rad < 7.0f || rad > 56.0f ) {
+			continue;
+		}
+
+		if ( ( ent->e.renderfx & RF_SHADOW_PLANE ) &&
+			ent->e.shadowPlane < ent->e.origin[2] + 8.0f &&
+			( ent->e.origin[2] - ent->e.shadowPlane ) < 72.0f ) {
+			floorZ = ent->e.shadowPlane;
+			foundFloor = qtrue;
+		} else {
+			vec3_t probe;
+			float dz;
+			probe[0] = ent->e.origin[0];
+			probe[1] = ent->e.origin[1];
+			probe[2] = ent->e.origin[2] + 4.0f;
+			if ( R_WorldPointCluster( probe ) < 0 ) {
+				continue; // inside solid geometry
+			}
+			for ( dz = 4.0f; dz <= 76.0f; dz += 4.0f ) {
+				probe[2] = ent->e.origin[2] + 4.0f - dz;
+				if ( R_WorldPointCluster( probe ) < 0 ) {
+					float lo = probe[2];
+					float hi = probe[2] + 4.0f;
+					float midZ;
+					int b;
+					for ( b = 0; b < 2; b++ ) {
+						midZ = 0.5f * ( lo + hi );
+						probe[2] = midZ;
+						if ( R_WorldPointCluster( probe ) < 0 ) {
+							lo = midZ;
+						} else {
+							hi = midZ;
+						}
+					}
+					floorZ = hi;
+					foundFloor = qtrue;
+					break;
+				}
+			}
+		}
+
+		if ( !foundFloor ) {
+			continue;
+		}
+
+		feetZ = ent->e.origin[2] + mins[2];
+		height = feetZ - floorZ;
+		if ( height < 0.0f ) height = 0.0f;
+		if ( height > 44.0f ) {
+			continue; // ceiling/wall prop or high airborne object
+		}
+
+		dist = sqrtf( dist2 );
+		heightFade = 1.0f - height * ( 1.0f / 46.0f );
+		distFade = ( dist > 620.0f ) ? ( ( 920.0f - dist ) * ( 1.0f / 300.0f ) ) : 1.0f;
+		shRad = Com_Clamp( 15.0f, 34.0f, rad * 1.15f + 5.0f ) * ( 1.0f + height * 0.008f );
+		shAlpha = 0.54f * heightFade * distFade;
+		if ( shAlpha < 0.04f ) {
+			continue;
+		}
+
+		// Merge multi-part MD3 entities (legs/torso/head/weapon) sharing the same floor footprint
+		for ( j = 0; j < numShadows; j++ ) {
+			float dx = shadows[j].pos[0] - ent->e.origin[0];
+			float dy = shadows[j].pos[1] - ent->e.origin[1];
+			float dz = fabsf( shadows[j].pos[2] - floorZ );
+			if ( ( dx * dx + dy * dy ) < 18.0f * 18.0f && dz < 14.0f ) {
+				if ( shRad > shadows[j].radius ) shadows[j].radius = shRad;
+				if ( shAlpha > shadows[j].alpha ) shadows[j].alpha = shAlpha;
+				break;
+			}
+		}
+		if ( j < numShadows ) {
+			continue;
+		}
+		if ( numShadows >= MAX_CONTACT_SHADOWS ) {
+			break;
+		}
+
+		shadows[numShadows].pos[0] = ent->e.origin[0];
+		shadows[numShadows].pos[1] = ent->e.origin[1];
+		shadows[numShadows].pos[2] = floorZ;
+		shadows[numShadows].radius = shRad;
+		shadows[numShadows].alpha = shAlpha;
+		numShadows++;
+	}
+
+	if ( numShadows <= 0 ) {
+		return;
+	}
+
+	backEnd.currentEntity = &tr.worldEntity;
+	backEnd.or = backEnd.viewParms.world;
+	tess.depthRange = DEPTH_RANGE_NORMAL;
+
+	Com_Memcpy( vk_world.modelview_transform, backEnd.viewParms.world.modelMatrix, sizeof( vk_world.modelview_transform ) );
+	vk_update_mvp( NULL );
+
+	RB_BeginSurface( tr.contactShadowShader, 0 );
+	for ( i = 0; i < numShadows; i++ ) {
+		vec3_t center, left, up;
+		color4ub_t c;
+		int a = (int)( shadows[i].alpha * 255.0f + 0.5f );
+		if ( a > 160 ) a = 160;
+		center[0] = shadows[i].pos[0];
+		center[1] = shadows[i].pos[1];
+		center[2] = shadows[i].pos[2] + 1.25f;
+		left[0] = shadows[i].radius; left[1] = 0.0f; left[2] = 0.0f;
+		up[0]   = 0.0f; up[1] = shadows[i].radius; up[2] = 0.0f;
+		c.rgba[0] = 0;
+		c.rgba[1] = 0;
+		c.rgba[2] = 0;
+		c.rgba[3] = (byte)a;
+		RB_AddQuadStamp( center, left, up, c );
+	}
+	RB_EndSurface();
+}
+
+
+/*
+==================
+RB_RenderAtmosphere
+
+Zero-FBO depth-sliced atmospheric air haze rendered as 6 hardware Z-tested
+fullscreen perspective planes (Early-Z rejects near geometry automatically).
+Automatically tints to the current room's ambient lighting for natural depth
+separation in long Voyager corridors and cavernous Borg chambers.
+==================
+*/
+void RB_RenderAtmosphere( void ) {
+	static const float sliceDist[6]  = { 340.0f, 520.0f, 740.0f, 1020.0f, 1360.0f, 1780.0f };
+	static const float sliceAlpha[6] = { 0.016f, 0.018f, 0.020f, 0.022f,  0.024f,  0.026f  };
+	static vec3_t smoothCol = { 0.14f, 0.17f, 0.21f };
+	static qboolean colInited = qfalse;
+	vec3_t amb, dir, ldir, targetCol, camPos;
+	float intensity, tanX, tanY, maxZ;
+	int i, drawn = 0;
+
+	if ( r_ohClassic && r_ohClassic->integer ) {
+		return;
+	}
+	if ( !r_atmosphere || !r_atmosphere->integer || !tr.atmosphereShader ) {
+		return;
+	}
+	if ( backEnd.isHyperspace || backEnd.viewParms.portalView != PV_NONE || vk.renderPassIndex == RENDER_PASS_SCREENMAP ) {
+		return;
+	}
+	if ( backEnd.refdef.rdflags & RDF_NOWORLDMODEL ) {
+		return;
+	}
+
+	intensity = r_atmosphereIntensity ? Com_Clamp( 0.0f, 1.5f, r_atmosphereIntensity->value ) : 0.50f;
+	if ( intensity < 0.01f ) {
+		return;
+	}
+
+	VectorCopy( backEnd.viewParms.or.origin, camPos );
+	if ( tr.world && tr.world->lightGridData ) {
+		R_LightForPoint( camPos, amb, dir, ldir );
+		targetCol[0] = Com_Clamp( 0.05f, 0.40f, ( amb[0] * 0.70f + dir[0] * 0.30f ) * ( 0.60f / 255.0f ) );
+		targetCol[1] = Com_Clamp( 0.05f, 0.40f, ( amb[1] * 0.70f + dir[1] * 0.30f ) * ( 0.60f / 255.0f ) );
+		targetCol[2] = Com_Clamp( 0.05f, 0.40f, ( amb[2] * 0.70f + dir[2] * 0.30f ) * ( 0.60f / 255.0f ) );
+		targetCol[0] = targetCol[0] * 0.70f + 0.13f * 0.30f;
+		targetCol[1] = targetCol[1] * 0.70f + 0.16f * 0.30f;
+		targetCol[2] = targetCol[2] * 0.70f + 0.20f * 0.30f;
+	} else {
+		targetCol[0] = 0.13f;
+		targetCol[1] = 0.16f;
+		targetCol[2] = 0.20f;
+	}
+
+	if ( !colInited ) {
+		VectorCopy( targetCol, smoothCol );
+		colInited = qtrue;
+	} else {
+		smoothCol[0] += ( targetCol[0] - smoothCol[0] ) * 0.06f;
+		smoothCol[1] += ( targetCol[1] - smoothCol[1] ) * 0.06f;
+		smoothCol[2] += ( targetCol[2] - smoothCol[2] ) * 0.06f;
+	}
+
+	tanX = tanf( DEG2RAD( backEnd.viewParms.fovX * 0.5f ) ) * 1.06f;
+	tanY = tanf( DEG2RAD( backEnd.viewParms.fovY * 0.5f ) ) * 1.06f;
+	maxZ = backEnd.viewParms.zFar * 0.94f;
+
+	backEnd.currentEntity = &tr.worldEntity;
+	backEnd.or = backEnd.viewParms.world;
+	tess.depthRange = DEPTH_RANGE_NORMAL;
+
+	Com_Memcpy( vk_world.modelview_transform, backEnd.viewParms.world.modelMatrix, sizeof( vk_world.modelview_transform ) );
+	vk_update_mvp( NULL );
+
+	for ( i = 0; i < 6; i++ ) {
+		vec3_t center, left, up;
+		color4ub_t c;
+		float d = sliceDist[i];
+		int a;
+
+		if ( d >= maxZ ) {
+			break;
+		}
+		a = (int)( sliceAlpha[i] * intensity * 255.0f + 0.5f );
+		if ( a < 1 ) {
+			continue;
+		}
+		if ( a > 18 ) {
+			a = 18;
+		}
+
+		if ( !drawn ) {
+			RB_BeginSurface( tr.atmosphereShader, 0 );
+			drawn = 1;
+		}
+
+		VectorMA( camPos, d, backEnd.viewParms.or.axis[0], center );
+		VectorScale( backEnd.viewParms.or.axis[1], d * tanX, left );
+		VectorScale( backEnd.viewParms.or.axis[2], d * tanY, up );
+
+		c.rgba[0] = (byte)( smoothCol[0] * 255.0f );
+		c.rgba[1] = (byte)( smoothCol[1] * 255.0f );
+		c.rgba[2] = (byte)( smoothCol[2] * 255.0f );
+		c.rgba[3] = (byte)a;
+
+		RB_AddQuadStamp( center, left, up, c );
+	}
+
+	if ( drawn ) {
+		RB_EndSurface();
+	}
+}
+
+
 void RB_RenderFlares( void ) {
 	flare_t		*f;
 	flare_t		**prev;
 	qboolean	draw;
 	float		*m;
 
-	// Render batched hardware Z-tested zero-FBO Fake-Bloom & dynamic light halos first
+	// Render batched hardware Z-tested zero-FBO Fake-Bloom, dynamic light halos & volumetric light shafts
 	RB_RenderBloomHalos();
+	RB_RenderLightShafts();
 
 	if ( !r_flares->integer ) {
 		return;
@@ -806,4 +1281,120 @@ void RB_RenderFlares( void ) {
 
 	//Com_Memcpy( vk_world.modelview_transform, modelMatrix_original, sizeof( modelMatrix_original ) );
 	//vk_update_mvp( NULL );
+}
+
+
+/*
+==================
+RB_RenderDirectVignette
+
+Zero-FBO, zero-subpass cinematic edge vignette + dynamic-light peripheral glow
+drawn as single fullscreen quads at the end of 3D world rendering (strictly
+before 2D HUD draws). Uses the exact smoothstep(0.45, 1.55, r^2) curve as
+direct_post.frag.
+==================
+*/
+void RB_RenderDirectVignette( void ) {
+	static vec3_t smoothGlow = { 0.0f, 0.0f, 0.0f };
+	float		strength = 0.0f;
+	float		*m;
+	color4ub_t	c;
+	int			vigAlpha = 0;
+	qboolean	doVig = qfalse;
+	qboolean	doGlow = qfalse;
+	vec3_t		targetGlow = { 0.0f, 0.0f, 0.0f };
+
+	if ( r_ohClassic && r_ohClassic->integer ) {
+		VectorClear( smoothGlow );
+		return;
+	}
+	if ( backEnd.isHyperspace || backEnd.viewParms.portalView != PV_NONE || vk.renderPassIndex == RENDER_PASS_SCREENMAP ) {
+		return;
+	}
+	if ( backEnd.refdef.rdflags & RDF_NOWORLDMODEL ) {
+		return;
+	}
+
+	if ( !vk.fboActive && !vk.directPostActive && r_vignette && tr.vignetteShader ) {
+		strength = Com_Clamp( 0.0f, 0.5f, r_vignette->value );
+		if ( strength >= 0.005f ) {
+			vigAlpha = (int)( strength * 255.0f + 0.5f );
+			if ( vigAlpha > 255 ) vigAlpha = 255;
+			if ( vigAlpha > 0 ) {
+				doVig = qtrue;
+			}
+		}
+	}
+
+	if ( r_dlightGlow && r_dlightGlow->integer && tr.edgeGlowShader ) {
+		int i;
+		for ( i = 0; i < backEnd.refdef.num_dlights; i++ ) {
+			const dlight_t *l = &backEnd.refdef.dlights[i];
+			float range = l->radius * 1.45f + 110.0f;
+			float dist = Distance( backEnd.viewParms.or.origin, l->origin );
+			if ( dist < range && range > 1.0f ) {
+				float fall = 1.0f - ( dist / range );
+				float w = fall * fall * 0.24f;
+				targetGlow[0] += l->color[0] * w;
+				targetGlow[1] += l->color[1] * w;
+				targetGlow[2] += l->color[2] * w;
+			}
+		}
+		targetGlow[0] = Com_Clamp( 0.0f, 0.26f, targetGlow[0] );
+		targetGlow[1] = Com_Clamp( 0.0f, 0.26f, targetGlow[1] );
+		targetGlow[2] = Com_Clamp( 0.0f, 0.26f, targetGlow[2] );
+
+		for ( i = 0; i < 3; i++ ) {
+			float rate = ( targetGlow[i] > smoothGlow[i] ) ? 0.45f : 0.18f;
+			smoothGlow[i] += ( targetGlow[i] - smoothGlow[i] ) * rate;
+		}
+		if ( smoothGlow[0] + smoothGlow[1] + smoothGlow[2] > 0.012f ) {
+			doGlow = qtrue;
+		}
+	} else {
+		VectorClear( smoothGlow );
+	}
+
+	if ( !doVig && !doGlow ) {
+		return;
+	}
+
+	backEnd.currentEntity = &tr.worldEntity;
+	backEnd.or = backEnd.viewParms.world;
+	tess.depthRange = DEPTH_RANGE_NORMAL;
+
+#ifdef USE_REVERSED_DEPTH
+	m = vk_ortho( backEnd.viewParms.viewportX, backEnd.viewParms.viewportX + backEnd.viewParms.viewportWidth,
+		backEnd.viewParms.viewportY, backEnd.viewParms.viewportY + backEnd.viewParms.viewportHeight, 1.0, 0.0 );
+#else
+	m = vk_ortho( backEnd.viewParms.viewportX, backEnd.viewParms.viewportX + backEnd.viewParms.viewportWidth,
+		backEnd.viewParms.viewportY, backEnd.viewParms.viewportY + backEnd.viewParms.viewportHeight, 0.0, 1.0 );
+#endif
+	vk_update_mvp( m );
+
+	if ( doVig ) {
+		c.rgba[0] = 0;
+		c.rgba[1] = 0;
+		c.rgba[2] = 0;
+		c.rgba[3] = (byte)vigAlpha;
+
+		RB_BeginSurface( tr.vignetteShader, 0 );
+		RB_AddQuadStamp2( backEnd.viewParms.viewportX, backEnd.viewParms.viewportY,
+			backEnd.viewParms.viewportWidth, backEnd.viewParms.viewportHeight,
+			0.0f, 0.0f, 1.0f, 1.0f, c );
+		RB_EndSurface();
+	}
+
+	if ( doGlow ) {
+		c.rgba[0] = (byte)( Com_Clamp( 0.0f, 1.0f, smoothGlow[0] ) * 255.0f );
+		c.rgba[1] = (byte)( Com_Clamp( 0.0f, 1.0f, smoothGlow[1] ) * 255.0f );
+		c.rgba[2] = (byte)( Com_Clamp( 0.0f, 1.0f, smoothGlow[2] ) * 255.0f );
+		c.rgba[3] = 255;
+
+		RB_BeginSurface( tr.edgeGlowShader, 0 );
+		RB_AddQuadStamp2( backEnd.viewParms.viewportX, backEnd.viewParms.viewportY,
+			backEnd.viewParms.viewportWidth, backEnd.viewParms.viewportHeight,
+			0.0f, 0.0f, 1.0f, 1.0f, c );
+		RB_EndSurface();
+	}
 }

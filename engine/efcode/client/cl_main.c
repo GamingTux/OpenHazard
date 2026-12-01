@@ -2096,8 +2096,16 @@ static const char *oh_saved_cvar_names[] = {
 	"r_dlightFlares",
 	"r_fakeBloom",
 	"r_fakeBloomIntensity",
+	"r_lightShafts",
+	"r_lightShaftsIntensity",
+	"r_contactShadows",
+	"r_envSheen",
+	"r_atmosphere",
+	"r_atmosphereIntensity",
+	"r_dlightGlow",
 	"r_entityLighting",
 	"r_lodbias",
+	"r_mipLodBias",
 	"r_bloom",
 	"r_bloom_downscale",
 	"r_bloom_intensity",
@@ -2105,6 +2113,8 @@ static const char *oh_saved_cvar_names[] = {
 	"r_ssao",
 	"r_ssao_intensity",
 	"r_normalMapping",
+	"r_normalStrength",
+	"r_normalSpec",
 	"r_hdr",
 	"r_tonemap",
 	"r_dither",
@@ -2195,8 +2205,14 @@ static void CL_OpenHazardToggle_f( void ) {
 		Cvar_Set( "r_flares", "0" );
 		Cvar_Set( "r_dlightFlares", "0" );
 		Cvar_Set( "r_fakeBloom", "0" );
+		Cvar_Set( "r_lightShafts", "0" );
+		Cvar_Set( "r_contactShadows", "0" );
+		Cvar_Set( "r_envSheen", "0" );
+		Cvar_Set( "r_atmosphere", "0" );
+		Cvar_Set( "r_dlightGlow", "0" );
 		Cvar_Set( "r_entityLighting", "0" );
 		Cvar_Set( "r_lodbias", "0" );
+		Cvar_Set( "r_mipLodBias", "0" );
 		Cvar_Set( "r_bloom", "0" );
 		Cvar_Set( "r_ssao", "0" );
 		Cvar_Set( "r_normalMapping", "0" );
@@ -2207,12 +2223,12 @@ static void CL_OpenHazardToggle_f( void ) {
 		Cvar_Set( "r_sharpen", "0" );
 		oh_toggle_state.vanillaMode = qtrue;
 
-		Com_Printf( "^3[OpenHazard F8] ^1VANILLA 2000 ^7(All FX OFF + original textures - F8 for MAX + HD ASTC)\n" );
+		Com_Printf( "^3[OpenHazard F8] ^1VANILLA 2000 ^7(All FX OFF + original textures - F8 for DIRECT-FX + HD ASTC)\n" );
 	} else {
-		// Switch to MAXIMAL + 2x HD Hardware-ASTC (all remaster FX on max for screenshots)
+		// Switch to pure Zero-FBO DIRECT-FX + 2x HD Hardware-ASTC (full speed 40-60 FPS on Pi 5)
 		Cvar_Set( "r_ohClassic", "0" );
 		Cvar_Set( "r_hdTextures", "1" );
-		Cvar_Set( "r_fbo", "1" );
+		Cvar_Set( "r_fbo", "0" );
 		Cvar_Set( "r_directPost", "0" );
 		Cvar_Set( "r_gpuAutoTune", "0" );
 		Cvar_Set( "r_ext_multisample", "4" );
@@ -2224,23 +2240,31 @@ static void CL_OpenHazardToggle_f( void ) {
 		Cvar_Set( "r_dlightScale", "0.9" );
 		Cvar_Set( "r_flares", "1" );
 		Cvar_Set( "r_dlightFlares", "1" );
+		Cvar_Set( "r_fakeBloom", "1" );
+		Cvar_Set( "r_fakeBloomIntensity", "0.60" );
+		Cvar_Set( "r_lightShafts", "1" );
+		Cvar_Set( "r_lightShaftsIntensity", "0.50" );
+		Cvar_Set( "r_contactShadows", "1" );
+		Cvar_Set( "r_envSheen", "1" );
+		Cvar_Set( "r_atmosphere", "1" );
+		Cvar_Set( "r_atmosphereIntensity", "0.50" );
+		Cvar_Set( "r_dlightGlow", "1" );
 		Cvar_Set( "r_entityLighting", "1" );
-		Cvar_Set( "r_lodbias", "-2" );
-		Cvar_Set( "r_bloom", "1" );
-		Cvar_Set( "r_bloom_downscale", "2" );
-		Cvar_Set( "r_bloom_intensity", "0.35" );
-		Cvar_Set( "r_bloom_threshold", "0.70" );
-		Cvar_Set( "r_ssao", "1" );
-		Cvar_Set( "r_ssao_intensity", "0.75" );
+		Cvar_Set( "r_lodbias", "0" );
+		Cvar_Set( "r_mipLodBias", "-0.35" );
+		Cvar_Set( "r_bloom", "0" );
+		Cvar_Set( "r_ssao", "0" );
 		Cvar_Set( "r_normalMapping", "1" );
-		Cvar_Set( "r_hdr", "1" );
+		Cvar_Set( "r_normalStrength", "1.0" );
+		Cvar_Set( "r_normalSpec", "1.0" );
+		Cvar_Set( "r_hdr", "0" );
 		Cvar_Set( "r_tonemap", "1" );
 		Cvar_Set( "r_dither", "1" );
 		Cvar_Set( "r_vignette", "0.12" );
-		Cvar_Set( "r_sharpen", "0.25" );
+		Cvar_Set( "r_sharpen", "0" );
 		oh_toggle_state.vanillaMode = qfalse;
 
-		Com_Printf( "^3[OpenHazard F8] ^2MAXIMAL + HD ASTC ^7(4x MSAA, 16x AF, NormalMaps, Bloom, SSAO, HDR, CAS + 2x HD ASTC)\n" );
+		Com_Printf( "^3[OpenHazard F8] ^2DIRECT-FX + HD ASTC ^7(Zero-FBO: 4x MSAA, 16x AF, NormalMaps, Fake-Bloom, Filmic, Vignette + 2x HD ASTC)\n" );
 	}
 
 	CL_OpenHazardApplyReload();

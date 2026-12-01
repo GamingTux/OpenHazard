@@ -2,13 +2,15 @@
 
 //===================================================================
 //
-// OpenHazard Settings Menu (Vulkan / Desktop FX / HD / Widescreen / HRTF)
+// OpenHazard Settings Menu (Pure Zero-FBO Direct-FX / HD / Widescreen / HRTF)
 //
 // Accessible from the 6th Setup top-bar slot (directly under DEFAULTS /
 // STANDARD) across all Singleplayer Setup screens. Organized into two
 // authentic LCARS left-column sub-tabs:
-//   - Page 0: GRAPHICS / FX (MSAA, Render Path, Bloom, SSAO, HDR, Tonemap, CAS, SSAA, Dlights)
-//   - Page 1: SYSTEM / AUDIO (Sync/Present, ASTC, LOD Bias, Widescreen FOV, GPU Auto-Tune, HRTF)
+//   - Page 0: DIRECT-FX (MSAA, HD Textures, Normal Maps, Fake-Bloom,
+//             Tonemapping+Dither, Vignette, Entity Light, Dynamic Lights, Anisotropy)
+//   - Page 1: SYSTEM / AUDIO (Sync/Present, ASTC, LOD Bias, Widescreen FOV,
+//             GPU Auto-Tune, OpenAL 3D HRTF)
 //
 //===================================================================
 
@@ -23,16 +25,16 @@ static menuaction_s		s_oh_apply_action;
 static menubitmap_s		s_oh_tab_gfx;
 static menubitmap_s		s_oh_tab_sys;
 
-// Page 0: Graphics / FX
+// Page 0: Pure Zero-FBO Direct-FX
 static menulist_s		s_oh_msaa_list;
-static menulist_s		s_oh_fbo_list;
-static menulist_s		s_oh_bloom_list;
-static menulist_s		s_oh_ssao_list;
-static menulist_s		s_oh_hdr_list;
+static menulist_s		s_oh_hdtex_list;
+static menulist_s		s_oh_normal_list;
+static menulist_s		s_oh_fbloom_list;
 static menulist_s		s_oh_tonemap_list;
-static menulist_s		s_oh_sharpen_list;
-static menulist_s		s_oh_ssaa_list;
+static menulist_s		s_oh_vignette_list;
+static menulist_s		s_oh_entlight_list;
 static menulist_s		s_oh_dlight_list;
+static menulist_s		s_oh_aniso_list;
 
 // Page 1: System / Audio
 static menulist_s		s_oh_present_list;
@@ -43,14 +45,14 @@ static menulist_s		s_oh_autotune_list;
 static menulist_s		s_oh_hrtf_list;
 
 #define ID_OH_MSAA			201
-#define ID_OH_FBO			202
-#define ID_OH_BLOOM			203
-#define ID_OH_SSAO			204
-#define ID_OH_HDR			205
-#define ID_OH_TONEMAP		206
-#define ID_OH_SHARPEN		207
-#define ID_OH_SSAA			208
-#define ID_OH_DLIGHT		209
+#define ID_OH_HDTEX			202
+#define ID_OH_NORMALMAP		203
+#define ID_OH_FAKEBLOOM		204
+#define ID_OH_TONEMAP		205
+#define ID_OH_VIGNETTE		206
+#define ID_OH_ENTLIGHT		207
+#define ID_OH_DLIGHT		208
+#define ID_OH_ANISO			209
 #define ID_OH_PRESENT		210
 #define ID_OH_ASTC			211
 #define ID_OH_LODBIAS		212
@@ -64,14 +66,14 @@ static menulist_s		s_oh_hrtf_list;
 typedef struct
 {
 	int	msaa;
-	int	fbo;
-	int	bloom;
-	int	ssao;
-	int	hdr;
+	int	hdtex;
+	int	normalmap;
+	int	fakebloom;
 	int	tonemap;
-	int	sharpen;
-	int	ssaa;
+	int	vignette;
+	int	entlight;
 	int	dlight;
+	int	aniso;
 	int	present;
 	int	astc;
 	int	lodbias;
@@ -87,29 +89,29 @@ static int			s_oh_page = 0;
 static const char *s_oh_msaa_en[]     = { "OFF", "2X", "4X", "8X", 0 };
 static const char *s_oh_msaa_de[]     = { "AUS", "2X", "4X", "8X", 0 };
 
-static const char *s_oh_fbo_en[]      = { "DIRECT (MAX FPS)", "FBO (FX / HDR)", 0 };
-static const char *s_oh_fbo_de[]      = { "DIRECT (MAX FPS)", "FBO (FX / HDR)", 0 };
+static const char *s_oh_hdtex_en[]    = { "OFF (2000)", "ON (2X HD)", 0 };
+static const char *s_oh_hdtex_de[]    = { "AUS (2000)", "AN (2X HD)", 0 };
 
-static const char *s_oh_bloom_en[]    = { "OFF", "1/4-RES (FAST)", "1/2-RES (HIGH)", 0 };
-static const char *s_oh_bloom_de[]    = { "AUS", "1/4-RES (SCHNELL)", "1/2-RES (HOCH)", 0 };
+static const char *s_oh_normal_en[]   = { "OFF", "NORMAL", "STRONG", 0 };
+static const char *s_oh_normal_de[]   = { "AUS", "NORMAL", "STARK", 0 };
 
-static const char *s_oh_ssao_en[]     = { "OFF", "ON (DESKTOP)", 0 };
-static const char *s_oh_ssao_de[]     = { "AUS", "AN (DESKTOP)", 0 };
+static const char *s_oh_fbloom_en[]   = { "OFF", "NORMAL", "STRONG", 0 };
+static const char *s_oh_fbloom_de[]   = { "AUS", "NORMAL", "STARK", 0 };
 
-static const char *s_oh_hdr_en[]      = { "OFF (8-BIT)", "ON (16-BIT HDR)", 0 };
-static const char *s_oh_hdr_de[]      = { "AUS (8-BIT)", "AN (16-BIT HDR)", 0 };
+static const char *s_oh_tonemap_en[]  = { "OFF (CLASSIC)", "FILMIC + DITHER", 0 };
+static const char *s_oh_tonemap_de[]  = { "AUS (KLASS.)", "FILMIC + DITHER", 0 };
 
-static const char *s_oh_tonemap_en[]  = { "OFF (CLASSIC)", "FILMIC", 0 };
-static const char *s_oh_tonemap_de[]  = { "AUS (KLASSISCH)", "FILMIC", 0 };
+static const char *s_oh_vig_en[]      = { "OFF", "SUBTLE (0.12)", "STRONG (0.25)", 0 };
+static const char *s_oh_vig_de[]      = { "AUS", "FEIN (0.12)", "STARK (0.25)", 0 };
 
-static const char *s_oh_sharpen_en[]  = { "OFF", "SUBTLE (0.35)", "CRISP (0.70)", 0 };
-static const char *s_oh_sharpen_de[]  = { "AUS", "FEIN (0.35)", "STARK (0.70)", 0 };
-
-static const char *s_oh_ssaa_en[]     = { "OFF", "ON (DESKTOP)", 0 };
-static const char *s_oh_ssaa_de[]     = { "AUS", "AN (DESKTOP)", 0 };
+static const char *s_oh_ent_en[]      = { "CLASSIC", "ENHANCED", 0 };
+static const char *s_oh_ent_de[]      = { "KLASSISCH", "ERWEITERT", 0 };
 
 static const char *s_oh_dlight_en[]   = { "CLASSIC (0.5)", "ENHANCED (0.9)", "MAX (1.0)", 0 };
-static const char *s_oh_dlight_de[]   = { "KLASSISCH (0.5)", "STARK (0.9)", "MAX (1.0)", 0 };
+static const char *s_oh_dlight_de[]   = { "KLASS. (0.5)", "STARK (0.9)", "MAX (1.0)", 0 };
+
+static const char *s_oh_aniso_en[]    = { "OFF", "4X", "8X", "16X", 0 };
+static const char *s_oh_aniso_de[]    = { "AUS", "4X", "8X", "16X", 0 };
 
 static const char *s_oh_present_en[]  = { "OFF (IMMEDIATE)", "VSYNC (FIFO)", "MAILBOX", 0 };
 static const char *s_oh_present_de[]  = { "AUS (MAX FPS)", "VSYNC (FIFO)", "MAILBOX", 0 };
@@ -151,13 +153,13 @@ void UI_OpenHazard_InitLabels( void )
 
 	menu_button_text[MBT_OPENHAZARD][0] = (char *)"OPENHAZARD";
 	menu_button_text[MBT_OPENHAZARD][1] = OH_Str( de,
-		"OPENHAZARD VULKAN-, DESKTOP-FX-, HD-, WIDESCREEN- UND 3D-AUDIO-OPTIONEN",
-		"OPENHAZARD VULKAN, DESKTOP FX, HD, WIDESCREEN AND 3D AUDIO OPTIONS" );
+		"OPENHAZARD VULKAN DIRECT-FX, HD-TEXTUREN, WIDESCREEN UND 3D-AUDIO",
+		"OPENHAZARD VULKAN DIRECT-FX, HD TEXTURES, WIDESCREEN AND 3D AUDIO" );
 
-	menu_button_text[MBT_OH_TAB_GFX][0] = OH_Str( de, "GRAFIK / FX", "GRAPHICS / FX" );
+	menu_button_text[MBT_OH_TAB_GFX][0] = OH_Str( de, "DIRECT-FX", "DIRECT-FX" );
 	menu_button_text[MBT_OH_TAB_GFX][1] = OH_Str( de,
-		"MSAA, RENDER-PFAD, BLOOM, SSAO, 16-BIT HDR, TONEMAPPING & CAS SHARPEN",
-		"MSAA, RENDER PATH, BLOOM, SSAO, 16-BIT HDR, TONEMAPPING & CAS SHARPEN" );
+		"FBO-FREIE VULKAN-EFFEKTE: MSAA, HD, NORMAL-MAPS, FAKE-BLOOM, FILMIC, VIGNETTE",
+		"ZERO-FBO VULKAN FX: MSAA, HD, NORMAL MAPS, FAKE-BLOOM, FILMIC, VIGNETTE" );
 
 	menu_button_text[MBT_OH_TAB_SYS][0] = OH_Str( de, "SYSTEM / AUDIO", "SYSTEM / AUDIO" );
 	menu_button_text[MBT_OH_TAB_SYS][1] = OH_Str( de,
@@ -166,48 +168,48 @@ void UI_OpenHazard_InitLabels( void )
 
 	menu_button_text[MBT_OH_MSAA][0] = (char *)"MSAA";
 	menu_button_text[MBT_OH_MSAA][1] = OH_Str( de,
-		"KANTENGLAETTUNG (4X DIRECT-TO-SWAPCHAIN ON-CHIP AUF PI 5)",
-		"MULTI-SAMPLE ANTI-ALIASING (WORKS DIRECT-TO-SWAPCHAIN ON R_FBO 0)" );
+		"ON-CHIP KANTENGLAETTUNG + ALPHA-TO-COVERAGE OHNE FBO (4X OPTIMAL AUF PI 5)",
+		"ON-CHIP ANTI-ALIASING + ALPHA-TO-COVERAGE WITHOUT FBO (4X OPTIMAL ON PI 5)" );
 
-	menu_button_text[MBT_OH_RENDERPATH][0] = OH_Str( de, "RENDER-PFAD", "RENDER PATH" );
-	menu_button_text[MBT_OH_RENDERPATH][1] = OH_Str( de,
-		"DIRECT = MAXIMALE FPS OHNE FBO-KOPIE, FBO = FUER BLOOM / SSAO / HDR",
-		"DIRECT = MAXIMUM FPS WITHOUT FBO COPY, FBO = REQUIRED FOR BLOOM / SSAO / HDR" );
+	menu_button_text[MBT_OH_HDTEX][0] = OH_Str( de, "HD-TEXTUREN", "HD TEXTURES" );
+	menu_button_text[MBT_OH_HDTEX][1] = OH_Str( de,
+		"2X HD-TEXTURPAKET (ASTC/KTX1) STATT ORIGINAL-TEXTUREN VON 2000",
+		"2X HD TEXTURE PACKS (ASTC/KTX1) INSTEAD OF ORIGINAL YEAR-2000 TEXTURES" );
 
-	menu_button_text[MBT_OH_BLOOM][0] = (char *)"BLOOM (GLOW)";
-	menu_button_text[MBT_OH_BLOOM][1] = OH_Str( de,
-		"LEUCHTEFFEKT FUER PHASER & LCARS (1/4-RES SCHNELL AUF PI 5)",
-		"GLOW POST-PROCESSING FOR PHASERS & LCARS (1/4-RES RECOMMENDED ON PI 5)" );
+	menu_button_text[MBT_OH_NORMALMAP][0] = OH_Str( de, "NORMAL-MAPS", "NORMAL MAPS" );
+	menu_button_text[MBT_OH_NORMALMAP][1] = OH_Str( de,
+		"TANGENT-SPACE RELIEF, FUGEN-MICRO-AO & METALL-GLANZ (0 FBO, LIVE)",
+		"TANGENT-SPACE RELIEF, CREVICE MICRO-AO & METALLIC BEVEL GLINT (0 FBO, LIVE)" );
 
-	menu_button_text[MBT_OH_SSAO][0] = (char *)"SSAO";
-	menu_button_text[MBT_OH_SSAO][1] = OH_Str( de,
-		"KONTAKTSCHATTEN IN ECKEN & NISHEN (DESKTOP-GPUS; PI AUTO-TUNE SCHALTET AUS)",
-		"SCREEN-SPACE AMBIENT OCCLUSION CONTACT SHADOWS (DESKTOP GPUS; OFF ON PI AUTO-TUNE)" );
-
-	menu_button_text[MBT_OH_HDR][0] = (char *)"16-BIT HDR";
-	menu_button_text[MBT_OH_HDR][1] = OH_Str( de,
-		"16-BIT FRAMEBUFFER GEGEN FARB-BANDING IN DUNKLEN KORRIDOREN (DESKTOP)",
-		"16-BIT COLOR BUFFER ELIMINATES BANDING IN DARK CORRIDORS (DESKTOP GPUS)" );
+	menu_button_text[MBT_OH_FAKEBLOOM][0] = OH_Str( de, "FAKE-BLOOM", "FAKE BLOOM" );
+	menu_button_text[MBT_OH_FAKEBLOOM][1] = OH_Str( de,
+		"ZERO-FBO GAUSS-GLOW UM LAMPEN & LEUCHTFLAECHEN (1 BATCH-DRAW, LIVE)",
+		"ZERO-FBO GAUSSIAN GLOW HALOS AROUND LIGHT FIXTURES (SINGLE BATCH, LIVE)" );
 
 	menu_button_text[MBT_OH_TONEMAP][0] = (char *)"TONEMAPPING";
 	menu_button_text[MBT_OH_TONEMAP][1] = OH_Str( de,
-		"FILMIC HIGHLIGHT ROLL-OFF: PHASER & BLOOM BLEIBEN SATT STATT WEISS",
-		"FILMIC HIGHLIGHT ROLL-OFF KEEPS PHASERS & BLOOM RICH INSTEAD OF CLIPPING WHITE" );
+		"IN-SHADER FILMIC S-KURVE + IGN ANTI-BANDING DITHER OHNE FBO (LIVE)",
+		"IN-SHADER FILMIC S-CURVE + IGN ANTI-BANDING DITHER WITHOUT FBO (LIVE)" );
 
-	menu_button_text[MBT_OH_SHARPEN][0] = (char *)"CAS SHARPEN";
-	menu_button_text[MBT_OH_SHARPEN][1] = OH_Str( de,
-		"AMD FIDELITYFX CONTRAST ADAPTIVE SHARPENING FUER KNACKIGE HD-TEXTUREN",
-		"AMD FIDELITYFX CONTRAST ADAPTIVE SHARPENING FOR CRISP HD TEXTURES" );
+	menu_button_text[MBT_OH_VIGNETTE][0] = (char *)"VIGNETTE";
+	menu_button_text[MBT_OH_VIGNETTE][1] = OH_Str( de,
+		"DEZENTE KINO-RANDABDUNKLUNG DER 3D-SZENE OHNE HUD-EINFLUSS (0 FBO, LIVE)",
+		"SUBTLE CINEMATIC 3D-SCENE EDGE VIGNETTE WITHOUT DARKENING HUD (0 FBO, LIVE)" );
 
-	menu_button_text[MBT_OH_SSAA][0] = (char *)"SUPERSAMPLING";
-	menu_button_text[MBT_OH_SSAA][1] = OH_Str( de,
-		"ZUSAETZLICHES SUPERSAMPLING ANTI-ALIASING FUER STARKE DESKTOP-GPUS",
-		"EXTRA SUPERSAMPLE ANTI-ALIASING FOR HIGH-END DESKTOP GPUS" );
+	menu_button_text[MBT_OH_ENTLIGHT][0] = OH_Str( de, "ENTITY-LICHT", "ENTITY LIGHT" );
+	menu_button_text[MBT_OH_ENTLIGHT][1] = OH_Str( de,
+		"HALF-LAMBERT, RIM-LIGHT & GLANZ AUF BORG, CREW & WAFFEN (0 GPU-KOSTEN)",
+		"HALF-LAMBERT WRAP, RIM HIGHLIGHT & SPECULAR ON CHARACTERS & WEAPONS (0 GPU COST)" );
 
 	menu_button_text[MBT_OH_DLIGHT][0] = OH_Str( de, "DYNAM. LICHT", "DYNAMIC LIGHTS" );
 	menu_button_text[MBT_OH_DLIGHT][1] = OH_Str( de,
-		"RADIUS DER PER-PIXEL-LICHTER FUER PHASER, BORG & EXPLOSIONEN (0 MS)",
-		"PER-PIXEL DYNAMIC LIGHT RADIUS FOR PHASERS, BORG ALCOVES & EXPLOSIONS (0 MS)" );
+		"PER-PIXEL-LICHTER & GLOW-CORONAS FUER PHASER, BORG & EXPLOSIONEN (LIVE)",
+		"PER-PIXEL DYNAMIC LIGHTS & GLOW CORONAS FOR PHASERS, BORG & EXPLOSIONS (LIVE)" );
+
+	menu_button_text[MBT_OH_ANISO][0] = OH_Str( de, "ANISOTROPIE", "ANISOTROPY" );
+	menu_button_text[MBT_OH_ANISO][1] = OH_Str( de,
+		"ANISOTROPE TEXTURFILTERUNG FUER SCHARFE BOEDEN & WAENDE (16X AUF PI 5)",
+		"ANISOTROPIC TEXTURE FILTERING FOR CRISP FLOORS & CORRIDORS (16X ON PI 5)" );
 
 	menu_button_text[MBT_OH_PRESENT][0] = (char *)"SYNC / PRESENT";
 	menu_button_text[MBT_OH_PRESENT][1] = OH_Str( de,
@@ -232,7 +234,7 @@ void UI_OpenHazard_InitLabels( void )
 	menu_button_text[MBT_OH_AUTOTUNE][0] = (char *)"GPU AUTO-TUNE";
 	menu_button_text[MBT_OH_AUTOTUNE][1] = OH_Str( de,
 		"AUTOMATISCHE OPTIMIERUNG FUER RASPBERRY PI 4/5 & SBC-GPUS",
-		"AUTOMATIC MSAA / AF / BLOOM / SSAO TUNING FOR RASPBERRY PI 4/5 & SBC GPUS" );
+		"AUTOMATIC MSAA / AF TUNING FOR RASPBERRY PI 4/5 & SBC GPUS" );
 
 	menu_button_text[MBT_OH_HRTF][0] = (char *)"OPENAL 3D HRTF";
 	menu_button_text[MBT_OH_HRTF][1] = OH_Str( de,
@@ -242,47 +244,56 @@ void UI_OpenHazard_InitLabels( void )
 
 static void OpenHazard_ReadCvars( ohValues_t *v )
 {
-	int msaa     = (int)ui.Cvar_VariableValue( "r_ext_multisample" );
-	int fbo      = (int)ui.Cvar_VariableValue( "r_fbo" );
-	int bloom    = (int)ui.Cvar_VariableValue( "r_bloom" );
-	int bdown    = (int)ui.Cvar_VariableValue( "r_bloom_downscale" );
-	int ssao     = (int)ui.Cvar_VariableValue( "r_ssao" );
-	int hdr      = (int)ui.Cvar_VariableValue( "r_hdr" );
-	int tonemap  = (int)ui.Cvar_VariableValue( "r_tonemap" );
-	float sharp  = ui.Cvar_VariableValue( "r_sharpen" );
-	int ssaa     = (int)ui.Cvar_VariableValue( "r_ext_supersample" );
-	float dl     = ui.Cvar_VariableValue( "r_dlightScale" );
-	int swap     = (int)ui.Cvar_VariableValue( "r_swapInterval" );
-	int astc     = (int)ui.Cvar_VariableValue( "r_ext_compressed_textures" );
-	float lod    = ui.Cvar_VariableValue( "r_mipLodBias" );
-	int fov      = (int)ui.Cvar_VariableValue( "cg_fovAspectAdjust" );
-	int autotune = (int)ui.Cvar_VariableValue( "r_gpuAutoTune" );
-	int hrtf     = (int)ui.Cvar_VariableValue( "s_alHrtf" );
+	int   msaa     = (int)ui.Cvar_VariableValue( "r_ext_multisample" );
+	int   hdtex    = (int)ui.Cvar_VariableValue( "r_hdTextures" );
+	int   nm       = (int)ui.Cvar_VariableValue( "r_normalMapping" );
+	float nmStr    = ui.Cvar_VariableValue( "r_normalStrength" );
+	int   fb       = (int)ui.Cvar_VariableValue( "r_fakeBloom" );
+	float fbInt    = ui.Cvar_VariableValue( "r_fakeBloomIntensity" );
+	int   tonemap  = (int)ui.Cvar_VariableValue( "r_tonemap" );
+	float vig      = ui.Cvar_VariableValue( "r_vignette" );
+	int   entLight = (int)ui.Cvar_VariableValue( "r_entityLighting" );
+	float dl       = ui.Cvar_VariableValue( "r_dlightScale" );
+	int   afOn     = (int)ui.Cvar_VariableValue( "r_ext_texture_filter_anisotropic" );
+	int   afMax    = (int)ui.Cvar_VariableValue( "r_ext_max_anisotropy" );
+	int   swap     = (int)ui.Cvar_VariableValue( "r_swapInterval" );
+	int   astc     = (int)ui.Cvar_VariableValue( "r_ext_compressed_textures" );
+	float lod      = ui.Cvar_VariableValue( "r_mipLodBias" );
+	int   fov      = (int)ui.Cvar_VariableValue( "cg_fovAspectAdjust" );
+	int   autotune = (int)ui.Cvar_VariableValue( "r_gpuAutoTune" );
+	int   hrtf     = (int)ui.Cvar_VariableValue( "s_alHrtf" );
 
-	if ( msaa >= 8 )      v->msaa = 3;
-	else if ( msaa >= 4 ) v->msaa = 2;
-	else if ( msaa >= 2 ) v->msaa = 1;
-	else                  v->msaa = 0;
+	if ( msaa >= 8 )          v->msaa = 3;
+	else if ( msaa >= 4 )     v->msaa = 2;
+	else if ( msaa >= 2 )     v->msaa = 1;
+	else                      v->msaa = 0;
 
-	v->fbo = fbo ? 1 : 0;
+	v->hdtex = hdtex ? 1 : 0;
 
-	if ( !bloom || !fbo )     v->bloom = 0;
-	else if ( bdown == 2 )    v->bloom = 2;
-	else                      v->bloom = 1;
+	if ( !nm || nmStr < 0.05f ) v->normalmap = 0;
+	else if ( nmStr >= 1.25f )  v->normalmap = 2;
+	else                        v->normalmap = 1;
 
-	v->ssao    = ( ssao && fbo ) ? 1 : 0;
-	v->hdr     = ( hdr > 0 && fbo ) ? 1 : 0;
-	v->tonemap = ( tonemap && fbo ) ? 1 : 0;
+	if ( !fb || fbInt < 0.05f ) v->fakebloom = 0;
+	else if ( fbInt >= 0.85f )  v->fakebloom = 2;
+	else                        v->fakebloom = 1;
 
-	if ( !fbo || sharp < 0.10f ) v->sharpen = 0;
-	else if ( sharp >= 0.55f )   v->sharpen = 2;
-	else                         v->sharpen = 1;
+	v->tonemap = tonemap ? 1 : 0;
 
-	v->ssaa = ( ssaa && fbo ) ? 1 : 0;
+	if ( vig < 0.04f )        v->vignette = 0;
+	else if ( vig >= 0.20f )  v->vignette = 2;
+	else                      v->vignette = 1;
+
+	v->entlight = entLight ? 1 : 0;
 
 	if ( dl >= 0.95f )        v->dlight = 2;
 	else if ( dl >= 0.70f )   v->dlight = 1;
 	else                      v->dlight = 0;
+
+	if ( !afOn || afMax < 2 ) v->aniso = 0;
+	else if ( afMax >= 12 )   v->aniso = 3;
+	else if ( afMax >= 6 )    v->aniso = 2;
+	else                      v->aniso = 1;
 
 	if ( swap >= 2 )          v->present = 2;
 	else if ( swap == 1 )     v->present = 1;
@@ -305,14 +316,14 @@ static void OpenHazard_ReadCvars( ohValues_t *v )
 static void OpenHazard_SyncControlsFromCurrent( void )
 {
 	s_oh_msaa_list.curvalue     = s_oh_current.msaa;
-	s_oh_fbo_list.curvalue      = s_oh_current.fbo;
-	s_oh_bloom_list.curvalue    = s_oh_current.bloom;
-	s_oh_ssao_list.curvalue     = s_oh_current.ssao;
-	s_oh_hdr_list.curvalue      = s_oh_current.hdr;
+	s_oh_hdtex_list.curvalue    = s_oh_current.hdtex;
+	s_oh_normal_list.curvalue   = s_oh_current.normalmap;
+	s_oh_fbloom_list.curvalue   = s_oh_current.fakebloom;
 	s_oh_tonemap_list.curvalue  = s_oh_current.tonemap;
-	s_oh_sharpen_list.curvalue  = s_oh_current.sharpen;
-	s_oh_ssaa_list.curvalue     = s_oh_current.ssaa;
+	s_oh_vignette_list.curvalue = s_oh_current.vignette;
+	s_oh_entlight_list.curvalue = s_oh_current.entlight;
 	s_oh_dlight_list.curvalue   = s_oh_current.dlight;
+	s_oh_aniso_list.curvalue    = s_oh_current.aniso;
 	s_oh_present_list.curvalue  = s_oh_current.present;
 	s_oh_astc_list.curvalue     = s_oh_current.astc;
 	s_oh_lodbias_list.curvalue  = s_oh_current.lodbias;
@@ -366,38 +377,21 @@ static void OpenHazard_ControlCallback( void *ptr, int notification )
 
 	switch ( id )
 	{
-		case ID_OH_MSAA:     s_oh_current.msaa     = s_oh_msaa_list.curvalue; break;
-		case ID_OH_FBO:      s_oh_current.fbo      = s_oh_fbo_list.curvalue; break;
-		case ID_OH_BLOOM:    s_oh_current.bloom    = s_oh_bloom_list.curvalue; break;
-		case ID_OH_SSAO:     s_oh_current.ssao     = s_oh_ssao_list.curvalue; break;
-		case ID_OH_HDR:      s_oh_current.hdr      = s_oh_hdr_list.curvalue; break;
-		case ID_OH_TONEMAP:  s_oh_current.tonemap  = s_oh_tonemap_list.curvalue; break;
-		case ID_OH_SHARPEN:  s_oh_current.sharpen  = s_oh_sharpen_list.curvalue; break;
-		case ID_OH_SSAA:     s_oh_current.ssaa     = s_oh_ssaa_list.curvalue; break;
-		case ID_OH_DLIGHT:   s_oh_current.dlight   = s_oh_dlight_list.curvalue; break;
-		case ID_OH_PRESENT:  s_oh_current.present  = s_oh_present_list.curvalue; break;
-		case ID_OH_ASTC:     s_oh_current.astc     = s_oh_astc_list.curvalue; break;
-		case ID_OH_LODBIAS:  s_oh_current.lodbias  = s_oh_lodbias_list.curvalue; break;
-		case ID_OH_FOV:      s_oh_current.fov      = s_oh_fov_list.curvalue; break;
-		case ID_OH_AUTOTUNE: s_oh_current.autotune = s_oh_autotune_list.curvalue; break;
-		case ID_OH_HRTF:     s_oh_current.hrtf     = s_oh_hrtf_list.curvalue; break;
-	}
-
-	// Keep FBO-dependent FX and Render Path consistent
-	if ( id == ID_OH_FBO && s_oh_current.fbo == 0 )
-	{
-		s_oh_current.bloom   = 0;
-		s_oh_current.ssao    = 0;
-		s_oh_current.hdr     = 0;
-		s_oh_current.tonemap = 0;
-		s_oh_current.sharpen = 0;
-		s_oh_current.ssaa    = 0;
-	}
-	else if ( s_oh_current.fbo == 0 &&
-	          ( s_oh_current.bloom > 0 || s_oh_current.ssao > 0 || s_oh_current.hdr > 0 ||
-	            s_oh_current.tonemap > 0 || s_oh_current.sharpen > 0 || s_oh_current.ssaa > 0 ) )
-	{
-		s_oh_current.fbo = 1;
+		case ID_OH_MSAA:      s_oh_current.msaa      = s_oh_msaa_list.curvalue;     break;
+		case ID_OH_HDTEX:     s_oh_current.hdtex     = s_oh_hdtex_list.curvalue;    break;
+		case ID_OH_NORMALMAP: s_oh_current.normalmap = s_oh_normal_list.curvalue;   break;
+		case ID_OH_FAKEBLOOM: s_oh_current.fakebloom = s_oh_fbloom_list.curvalue;   break;
+		case ID_OH_TONEMAP:   s_oh_current.tonemap   = s_oh_tonemap_list.curvalue;  break;
+		case ID_OH_VIGNETTE:  s_oh_current.vignette  = s_oh_vignette_list.curvalue; break;
+		case ID_OH_ENTLIGHT:  s_oh_current.entlight  = s_oh_entlight_list.curvalue; break;
+		case ID_OH_DLIGHT:    s_oh_current.dlight    = s_oh_dlight_list.curvalue;   break;
+		case ID_OH_ANISO:     s_oh_current.aniso     = s_oh_aniso_list.curvalue;    break;
+		case ID_OH_PRESENT:   s_oh_current.present   = s_oh_present_list.curvalue;  break;
+		case ID_OH_ASTC:      s_oh_current.astc      = s_oh_astc_list.curvalue;     break;
+		case ID_OH_LODBIAS:   s_oh_current.lodbias   = s_oh_lodbias_list.curvalue;  break;
+		case ID_OH_FOV:       s_oh_current.fov       = s_oh_fov_list.curvalue;      break;
+		case ID_OH_AUTOTUNE:  s_oh_current.autotune  = s_oh_autotune_list.curvalue; break;
+		case ID_OH_HRTF:      s_oh_current.hrtf      = s_oh_hrtf_list.curvalue;     break;
 	}
 
 	OpenHazard_SyncControlsFromCurrent();
@@ -407,23 +401,30 @@ static void OpenHazard_ControlCallback( void *ptr, int notification )
 static void OpenHazard_ApplyChanges( void *unused, int notification )
 {
 	static const int   msaaVals[]    = { 0, 2, 4, 8 };
-	static const float sharpVals[]   = { 0.0f, 0.35f, 0.70f };
-	static const float lodVals[]     = { 0.0f, -0.35f, -0.70f };
+	static const float normalVals[]  = { 0.0f, 1.0f, 1.4f };
+	static const float fbloomVals[]  = { 0.0f, 0.60f, 1.00f };
+	static const float vigVals[]     = { 0.0f, 0.12f, 0.25f };
 	static const float dlightVals[]  = { 0.5f, 0.9f, 1.0f };
+	static const int   anisoVals[]   = { 1, 4, 8, 16 };
+	static const float lodVals[]     = { 0.0f, -0.35f, -0.70f };
 	static const int   hrtfVals[]    = { -1, 0, 1 };
 
 	qboolean needVidRestart = qfalse;
 	qboolean needSndRestart = qfalse;
+	int      prevFbo;
+	int      prevDirectPost;
 
 	if ( notification != QM_ACTIVATED )
 		return;
 
-	if ( s_oh_current.msaa     != s_oh_initial.msaa ||
-	     s_oh_current.fbo      != s_oh_initial.fbo ||
-	     s_oh_current.bloom    != s_oh_initial.bloom ||
-	     s_oh_current.ssao     != s_oh_initial.ssao ||
-	     s_oh_current.hdr      != s_oh_initial.hdr ||
-	     s_oh_current.ssaa     != s_oh_initial.ssaa ||
+	prevFbo        = (int)ui.Cvar_VariableValue( "r_fbo" );
+	prevDirectPost = (int)ui.Cvar_VariableValue( "r_directPost" );
+
+	// Latched hardware/texture cvars require vid_restart; pure Direct-FX toggles apply live!
+	if ( prevFbo != 0 || prevDirectPost != 0 ||
+	     s_oh_current.msaa     != s_oh_initial.msaa ||
+	     s_oh_current.hdtex    != s_oh_initial.hdtex ||
+	     s_oh_current.aniso    != s_oh_initial.aniso ||
 	     s_oh_current.present  != s_oh_initial.present ||
 	     s_oh_current.astc     != s_oh_initial.astc ||
 	     s_oh_current.lodbias  != s_oh_initial.lodbias ||
@@ -437,30 +438,51 @@ static void OpenHazard_ApplyChanges( void *unused, int notification )
 		needSndRestart = qtrue;
 	}
 
-	ui.Cvar_SetValue( "r_ext_multisample", (float)msaaVals[ s_oh_current.msaa ] );
-	ui.Cvar_SetValue( "r_fbo", (float)s_oh_current.fbo );
+	// Always keep Direct-FX strictly FBO-free and zero-subpass
+	ui.Cvar_SetValue( "r_fbo", 0 );
+	ui.Cvar_SetValue( "r_directPost", 0 );
+	ui.Cvar_SetValue( "r_bloom", 0 );
 
-	if ( s_oh_current.bloom == 0 )
+	ui.Cvar_SetValue( "r_ext_multisample", (float)msaaVals[ s_oh_current.msaa ] );
+	ui.Cvar_SetValue( "r_ext_alpha_to_coverage", ( s_oh_current.msaa > 0 ) ? 1.0f : 0.0f );
+	ui.Cvar_SetValue( "r_hdTextures", (float)s_oh_current.hdtex );
+
+	if ( s_oh_current.normalmap == 0 )
 	{
-		ui.Cvar_SetValue( "r_bloom", 0 );
-	}
-	else if ( s_oh_current.bloom == 1 )
-	{
-		ui.Cvar_SetValue( "r_bloom", 1 );
-		ui.Cvar_SetValue( "r_bloom_downscale", 4 );
+		ui.Cvar_SetValue( "r_normalMapping", 0 );
 	}
 	else
 	{
-		ui.Cvar_SetValue( "r_bloom", 1 );
-		ui.Cvar_SetValue( "r_bloom_downscale", 2 );
+		ui.Cvar_SetValue( "r_normalMapping", 1 );
+		ui.Cvar_SetValue( "r_normalStrength", normalVals[ s_oh_current.normalmap ] );
 	}
 
-	ui.Cvar_SetValue( "r_ssao", (float)s_oh_current.ssao );
-	ui.Cvar_SetValue( "r_hdr", (float)s_oh_current.hdr );
+	if ( s_oh_current.fakebloom == 0 )
+	{
+		ui.Cvar_SetValue( "r_fakeBloom", 0 );
+	}
+	else
+	{
+		ui.Cvar_SetValue( "r_fakeBloom", 1 );
+		ui.Cvar_SetValue( "r_fakeBloomIntensity", fbloomVals[ s_oh_current.fakebloom ] );
+	}
+
 	ui.Cvar_SetValue( "r_tonemap", (float)s_oh_current.tonemap );
-	ui.Cvar_SetValue( "r_sharpen", sharpVals[ s_oh_current.sharpen ] );
-	ui.Cvar_SetValue( "r_ext_supersample", (float)s_oh_current.ssaa );
+	ui.Cvar_SetValue( "r_dither", (float)s_oh_current.tonemap );
+	ui.Cvar_SetValue( "r_vignette", vigVals[ s_oh_current.vignette ] );
+	ui.Cvar_SetValue( "r_entityLighting", (float)s_oh_current.entlight );
+
 	ui.Cvar_SetValue( "r_dlightScale", dlightVals[ s_oh_current.dlight ] );
+	ui.Cvar_SetValue( "r_dlightMode", ( s_oh_current.dlight > 0 ) ? 2.0f : 0.0f );
+	ui.Cvar_SetValue( "r_dlightFlares", ( s_oh_current.dlight > 0 ) ? 1.0f : 0.0f );
+	if ( s_oh_current.dlight > 0 )
+	{
+		ui.Cvar_SetValue( "r_flares", 1 );
+	}
+
+	ui.Cvar_SetValue( "r_ext_texture_filter_anisotropic", ( s_oh_current.aniso > 0 ) ? 1.0f : 0.0f );
+	ui.Cvar_SetValue( "r_ext_max_anisotropy", (float)anisoVals[ s_oh_current.aniso ] );
+
 	ui.Cvar_SetValue( "r_swapInterval", (float)s_oh_current.present );
 	ui.Cvar_SetValue( "r_ext_compressed_textures", (float)s_oh_current.astc );
 	ui.Cvar_SetValue( "r_mipLodBias", lodVals[ s_oh_current.lodbias ] );
@@ -512,8 +534,8 @@ static void OpenHazard_MenuDraw( void )
 	UI_DrawHandlePic( 494, 406, 128, 128, oh_cache.swooshBottom );
 	UI_DrawHandlePic( 174, 420, 320,   8, uis.whiteShader );
 
-	UI_DrawProportionalString( 606, 193, s_oh_page == 0 ? "VULKAN FX" : "SYS / AUDIO", UI_RIGHT | UI_TINYFONT, colorTable[CT_BLACK] );
-	UI_DrawProportionalString( 606, 390, s_oh_page == 0 ? "SSAO / HDR" : "ASTC / HRTF", UI_RIGHT | UI_TINYFONT, colorTable[CT_BLACK] );
+	UI_DrawProportionalString( 606, 193, s_oh_page == 0 ? "DIRECT-FX" : "SYS / AUDIO", UI_RIGHT | UI_TINYFONT, colorTable[CT_BLACK] );
+	UI_DrawProportionalString( 606, 390, s_oh_page == 0 ? "ZERO-FBO" : "ASTC / HRTF", UI_RIGHT | UI_TINYFONT, colorTable[CT_BLACK] );
 
 	Menu_Draw( &s_oh_menu );
 }
@@ -635,25 +657,25 @@ static void OpenHazard_RebuildMenu( qboolean reloadCvars )
 	{
 		y = 176;
 		inc = 25;
-		OpenHazard_InitSpin( &s_oh_msaa_list,    x, y, width, ID_OH_MSAA,    MBT_OH_MSAA,       de ? s_oh_msaa_de    : s_oh_msaa_en );    y += inc;
-		OpenHazard_InitSpin( &s_oh_fbo_list,     x, y, width, ID_OH_FBO,     MBT_OH_RENDERPATH, de ? s_oh_fbo_de     : s_oh_fbo_en );     y += inc;
-		OpenHazard_InitSpin( &s_oh_bloom_list,   x, y, width, ID_OH_BLOOM,   MBT_OH_BLOOM,      de ? s_oh_bloom_de   : s_oh_bloom_en );   y += inc;
-		OpenHazard_InitSpin( &s_oh_ssao_list,    x, y, width, ID_OH_SSAO,    MBT_OH_SSAO,       de ? s_oh_ssao_de    : s_oh_ssao_en );    y += inc;
-		OpenHazard_InitSpin( &s_oh_hdr_list,     x, y, width, ID_OH_HDR,     MBT_OH_HDR,        de ? s_oh_hdr_de     : s_oh_hdr_en );     y += inc;
-		OpenHazard_InitSpin( &s_oh_tonemap_list, x, y, width, ID_OH_TONEMAP, MBT_OH_TONEMAP,    de ? s_oh_tonemap_de : s_oh_tonemap_en ); y += inc;
-		OpenHazard_InitSpin( &s_oh_sharpen_list, x, y, width, ID_OH_SHARPEN, MBT_OH_SHARPEN,    de ? s_oh_sharpen_de : s_oh_sharpen_en ); y += inc;
-		OpenHazard_InitSpin( &s_oh_ssaa_list,    x, y, width, ID_OH_SSAA,    MBT_OH_SSAA,       de ? s_oh_ssaa_de    : s_oh_ssaa_en );    y += inc;
-		OpenHazard_InitSpin( &s_oh_dlight_list,  x, y, width, ID_OH_DLIGHT,  MBT_OH_DLIGHT,     de ? s_oh_dlight_de  : s_oh_dlight_en );
+		OpenHazard_InitSpin( &s_oh_msaa_list,     x, y, width, ID_OH_MSAA,      MBT_OH_MSAA,      de ? s_oh_msaa_de    : s_oh_msaa_en );    y += inc;
+		OpenHazard_InitSpin( &s_oh_hdtex_list,    x, y, width, ID_OH_HDTEX,     MBT_OH_HDTEX,     de ? s_oh_hdtex_de   : s_oh_hdtex_en );   y += inc;
+		OpenHazard_InitSpin( &s_oh_normal_list,   x, y, width, ID_OH_NORMALMAP, MBT_OH_NORMALMAP, de ? s_oh_normal_de  : s_oh_normal_en );  y += inc;
+		OpenHazard_InitSpin( &s_oh_fbloom_list,   x, y, width, ID_OH_FAKEBLOOM, MBT_OH_FAKEBLOOM, de ? s_oh_fbloom_de  : s_oh_fbloom_en );  y += inc;
+		OpenHazard_InitSpin( &s_oh_tonemap_list,  x, y, width, ID_OH_TONEMAP,   MBT_OH_TONEMAP,   de ? s_oh_tonemap_de : s_oh_tonemap_en ); y += inc;
+		OpenHazard_InitSpin( &s_oh_vignette_list, x, y, width, ID_OH_VIGNETTE,  MBT_OH_VIGNETTE,  de ? s_oh_vig_de     : s_oh_vig_en );     y += inc;
+		OpenHazard_InitSpin( &s_oh_entlight_list, x, y, width, ID_OH_ENTLIGHT,  MBT_OH_ENTLIGHT,  de ? s_oh_ent_de     : s_oh_ent_en );     y += inc;
+		OpenHazard_InitSpin( &s_oh_dlight_list,   x, y, width, ID_OH_DLIGHT,    MBT_OH_DLIGHT,    de ? s_oh_dlight_de  : s_oh_dlight_en );  y += inc;
+		OpenHazard_InitSpin( &s_oh_aniso_list,    x, y, width, ID_OH_ANISO,     MBT_OH_ANISO,     de ? s_oh_aniso_de   : s_oh_aniso_en );
 
 		Menu_AddItem( &s_oh_menu, (void *)&s_oh_msaa_list );
-		Menu_AddItem( &s_oh_menu, (void *)&s_oh_fbo_list );
-		Menu_AddItem( &s_oh_menu, (void *)&s_oh_bloom_list );
-		Menu_AddItem( &s_oh_menu, (void *)&s_oh_ssao_list );
-		Menu_AddItem( &s_oh_menu, (void *)&s_oh_hdr_list );
+		Menu_AddItem( &s_oh_menu, (void *)&s_oh_hdtex_list );
+		Menu_AddItem( &s_oh_menu, (void *)&s_oh_normal_list );
+		Menu_AddItem( &s_oh_menu, (void *)&s_oh_fbloom_list );
 		Menu_AddItem( &s_oh_menu, (void *)&s_oh_tonemap_list );
-		Menu_AddItem( &s_oh_menu, (void *)&s_oh_sharpen_list );
-		Menu_AddItem( &s_oh_menu, (void *)&s_oh_ssaa_list );
+		Menu_AddItem( &s_oh_menu, (void *)&s_oh_vignette_list );
+		Menu_AddItem( &s_oh_menu, (void *)&s_oh_entlight_list );
 		Menu_AddItem( &s_oh_menu, (void *)&s_oh_dlight_list );
+		Menu_AddItem( &s_oh_menu, (void *)&s_oh_aniso_list );
 	}
 	else
 	{

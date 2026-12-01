@@ -4629,6 +4629,81 @@ static void CreateExternalShaders( void ) {
 		tr.dlightCoronaShader = tr.bloomHaloShader;
 	}
 
+	// Zero-FBO 2D scene-edge vignette overlay (rendered at end of 3D view, before HUD)
+	{
+		image_t *vigImg = tr.vignetteImage ? tr.vignetteImage : tr.blackImage;
+		InitShader( "<directVignette>", LIGHTMAP_NONE );
+		shader.cullType = CT_TWO_SIDED;
+		shader.sort = SS_BLEND1;
+		stages[0].bundle[0].image[0] = vigImg;
+		stages[0].bundle[0].tcGen = TCGEN_TEXTURE;
+		stages[0].bundle[0].rgbGen = CGEN_EXACT_VERTEX;
+		stages[0].bundle[0].alphaGen = AGEN_VERTEX;
+		stages[0].active = qtrue;
+		stages[0].stateBits = GLS_SRCBLEND_SRC_ALPHA | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA | GLS_DEPTHTEST_DISABLE;
+		tr.vignetteShader = FinishShader();
+	}
+
+	// Zero-FBO additive peripheral screen-edge dynamic-light glow (reuses *vignette radial mask, before HUD)
+	{
+		image_t *vigImg = tr.vignetteImage ? tr.vignetteImage : tr.blackImage;
+		InitShader( "<directEdgeGlow>", LIGHTMAP_NONE );
+		shader.cullType = CT_TWO_SIDED;
+		shader.sort = SS_BLEND1;
+		stages[0].bundle[0].image[0] = vigImg;
+		stages[0].bundle[0].tcGen = TCGEN_TEXTURE;
+		stages[0].bundle[0].rgbGen = CGEN_EXACT_VERTEX;
+		stages[0].bundle[0].alphaGen = AGEN_VERTEX;
+		stages[0].active = qtrue;
+		stages[0].stateBits = GLS_SRCBLEND_SRC_ALPHA | GLS_DSTBLEND_ONE | GLS_DEPTHTEST_DISABLE;
+		tr.edgeGlowShader = FinishShader();
+	}
+
+	// Hardware Z-tested additive volumetric fake light-shaft cones
+	{
+		image_t *shaftImg = tr.lightShaftImage ? tr.lightShaftImage : tr.whiteImage;
+		InitShader( "<lightShaft>", LIGHTMAP_NONE );
+		shader.cullType = CT_TWO_SIDED;
+		shader.sort = SS_BLEND1;
+		stages[0].bundle[0].image[0] = shaftImg;
+		stages[0].bundle[0].tcGen = TCGEN_TEXTURE;
+		stages[0].bundle[0].rgbGen = CGEN_EXACT_VERTEX;
+		stages[0].bundle[0].alphaGen = AGEN_VERTEX;
+		stages[0].active = qtrue;
+		stages[0].stateBits = GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE;
+		tr.lightShaftShader = FinishShader();
+	}
+
+	// Hardware Z-tested soft radial floor contact shadows under characters & props (polygonOffset avoids Z-fighting)
+	{
+		image_t *shdImg = tr.contactShadowImage ? tr.contactShadowImage : tr.blackImage;
+		InitShader( "<contactShadow>", LIGHTMAP_NONE );
+		shader.cullType = CT_TWO_SIDED;
+		shader.polygonOffset = qtrue;
+		shader.sort = SS_DECAL;
+		stages[0].bundle[0].image[0] = shdImg;
+		stages[0].bundle[0].tcGen = TCGEN_TEXTURE;
+		stages[0].bundle[0].rgbGen = CGEN_EXACT_VERTEX;
+		stages[0].bundle[0].alphaGen = AGEN_VERTEX;
+		stages[0].active = qtrue;
+		stages[0].stateBits = GLS_SRCBLEND_SRC_ALPHA | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA;
+		tr.contactShadowShader = FinishShader();
+	}
+
+	// Hardware Z-tested depth-sliced volumetric air atmosphere shader
+	{
+		InitShader( "<directAtmosphere>", LIGHTMAP_NONE );
+		shader.cullType = CT_TWO_SIDED;
+		shader.sort = SS_BLEND1;
+		stages[0].bundle[0].image[0] = tr.whiteImage;
+		stages[0].bundle[0].tcGen = TCGEN_TEXTURE;
+		stages[0].bundle[0].rgbGen = CGEN_EXACT_VERTEX;
+		stages[0].bundle[0].alphaGen = AGEN_VERTEX;
+		stages[0].active = qtrue;
+		stages[0].stateBits = GLS_SRCBLEND_SRC_ALPHA | GLS_DSTBLEND_ONE_MINUS_SRC_ALPHA;
+		tr.atmosphereShader = FinishShader();
+	}
+
 	tr.sunShader = R_FindShader( "sun", LIGHTMAP_NONE, qtrue );
 }
 

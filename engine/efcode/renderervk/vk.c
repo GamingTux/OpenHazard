@@ -5039,13 +5039,19 @@ void vk_initialize( void )
 			ri.Printf( PRINT_ALL, "...GPU auto-tune: VideoCore VI / Pi 4 (%s) -> %ix MSAA, 4x AF, bloom/SSAO off (set r_gpuAutoTune 0 to override)\n",
 				props.deviceName, vk.msaaActive ? (int)vkMaxSamples : 0 );
 		} else if ( Q_stristr( props.deviceName, "V3D 7." ) ) {
-			vk.maxAnisotropy = MIN( vk.maxAnisotropy, 8.0f );
 			vk.ssaoActive = qfalse;
-			if ( r_bloom_downscale->integer == 0 ) {
-				vk.bloomDownscale = 4u;
+			if ( !vk.fboActive ) {
+				vk.maxAnisotropy = MIN( vk.maxAnisotropy, 16.0f );
+				ri.Printf( PRINT_ALL, "...GPU auto-tune: VideoCore VII / Pi 5 (%s) -> Direct-FX (4x MSAA, 16x AF, zero-FBO; set r_gpuAutoTune 0 to override)\n",
+					props.deviceName );
+			} else {
+				vk.maxAnisotropy = MIN( vk.maxAnisotropy, 8.0f );
+				if ( r_bloom_downscale->integer == 0 ) {
+					vk.bloomDownscale = 4u;
+				}
+				ri.Printf( PRINT_ALL, "...GPU auto-tune: VideoCore VII / Pi 5 (%s) -> FBO mode (4x MSAA, 8x AF, %s bloom, SSAO off; set r_gpuAutoTune 0 to override)\n",
+					props.deviceName, ( vk.bloomDownscale >= 4u ) ? "quarter-res" : "half-res" );
 			}
-			ri.Printf( PRINT_ALL, "...GPU auto-tune: VideoCore VII / Pi 5 (%s) -> 4x MSAA, 8x AF, %s bloom, SSAO off (set r_gpuAutoTune 0 to override)\n",
-				props.deviceName, ( vk.bloomDownscale >= 4u ) ? "quarter-res" : "half-res" );
 		}
 	}
 

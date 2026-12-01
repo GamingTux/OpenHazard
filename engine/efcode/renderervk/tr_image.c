@@ -2075,6 +2075,85 @@ static void R_CreateBuiltinImages( void ) {
 		}
 		tr.bloomHaloImage = R_CreateImage( "*bloomHalo", NULL, (byte *)halo, 64, 64, IMGFLAG_CLAMPTOEDGE | IMGFLAG_NOLIGHTSCALE );
 	}
+
+	// Procedural 64x64 radial alpha edge vignette for zero-FBO Direct-FX (exact match to direct_post.frag smoothstep(0.45, 1.55, r2))
+	{
+		byte vig[64][64][4];
+		int vx, vy;
+		for ( vy = 0; vy < 64; vy++ ) {
+			float dy = ( (float)vy + 0.5f ) * ( 2.0f / 64.0f ) - 1.0f;
+			for ( vx = 0; vx < 64; vx++ ) {
+				float dx = ( (float)vx + 0.5f ) * ( 2.0f / 64.0f ) - 1.0f;
+				float r2 = dx * dx + dy * dy;
+				float t = ( r2 - 0.45f ) * ( 1.0f / ( 1.55f - 0.45f ) );
+				float v;
+				int a;
+				if ( t < 0.0f ) t = 0.0f;
+				else if ( t > 1.0f ) t = 1.0f;
+				v = t * t * ( 3.0f - 2.0f * t );
+				a = (int)( v * 255.0f + 0.5f );
+				if ( a < 0 ) a = 0;
+				else if ( a > 255 ) a = 255;
+				vig[vy][vx][0] = 255;
+				vig[vy][vx][1] = 255;
+				vig[vy][vx][2] = 255;
+				vig[vy][vx][3] = (byte)a;
+			}
+		}
+		tr.vignetteImage = R_CreateImage( "*vignette", NULL, (byte *)vig, 64, 64, IMGFLAG_CLAMPTOEDGE | IMGFLAG_NOLIGHTSCALE );
+	}
+
+	// Procedural 64x64 volumetric light-shaft beam texture (soft sin^2 side fade + organic top fade-in + smooth quadratic length fade)
+	{
+		byte shaft[64][64][4];
+		int sx, sy;
+		for ( sy = 0; sy < 64; sy++ ) {
+			float v = ( (float)sy + 0.5f ) * ( 1.0f / 64.0f );
+			float top = Com_Clamp( 0.0f, 1.0f, v * ( 1.0f / 0.16f ) );
+			float bot = 1.0f - v;
+			float vy = ( top * top * ( 3.0f - 2.0f * top ) ) * ( bot * bot );
+			for ( sx = 0; sx < 64; sx++ ) {
+				float u = ( (float)sx + 0.5f ) * ( 1.0f / 64.0f );
+				float edge = sinf( u * (float)M_PI );
+				float val = ( edge * edge ) * vy;
+				int b = (int)( val * 255.0f + 0.5f );
+				if ( b < 0 ) b = 0;
+				else if ( b > 255 ) b = 255;
+				shaft[sy][sx][0] = (byte)b;
+				shaft[sy][sx][1] = (byte)b;
+				shaft[sy][sx][2] = (byte)b;
+				shaft[sy][sx][3] = (byte)b;
+			}
+		}
+		tr.lightShaftImage = R_CreateImage( "*lightShaft", NULL, (byte *)shaft, 64, 64, IMGFLAG_CLAMPTOEDGE | IMGFLAG_NOLIGHTSCALE );
+	}
+
+	// Procedural 64x64 soft Gaussian radial contact shadow (black RGB, smooth alpha falloff to 0 at edges)
+	{
+		byte shd[64][64][4];
+		int cx, cy;
+		for ( cy = 0; cy < 64; cy++ ) {
+			float dy = ( (float)cy + 0.5f ) * ( 2.0f / 64.0f ) - 1.0f;
+			for ( cx = 0; cx < 64; cx++ ) {
+				float dx = ( (float)cx + 0.5f ) * ( 2.0f / 64.0f ) - 1.0f;
+				float r2 = dx * dx + dy * dy;
+				float val = 0.0f;
+				int a;
+				if ( r2 < 1.0f ) {
+					float edge = 1.0f - r2;
+					val = expf( -r2 * 2.8f ) * ( edge * edge );
+				}
+				a = (int)( val * 255.0f + 0.5f );
+				if ( a < 0 ) a = 0;
+				else if ( a > 255 ) a = 255;
+				shd[cy][cx][0] = 0;
+				shd[cy][cx][1] = 0;
+				shd[cy][cx][2] = 0;
+				shd[cy][cx][3] = (byte)a;
+			}
+		}
+		tr.contactShadowImage = R_CreateImage( "*contactShadow", NULL, (byte *)shd, 64, 64, IMGFLAG_CLAMPTOEDGE | IMGFLAG_NOLIGHTSCALE );
+	}
 }
 
 

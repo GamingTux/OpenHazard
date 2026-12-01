@@ -1423,6 +1423,11 @@ static const void *RB_DrawSurfs( const void *data ) {
 	// darken down any stencil shadows
 	RB_ShadowFinish();
 
+#ifdef USE_VULKAN
+	// zero-FBO soft radial floor contact shadows under characters & props (before dynamic lights & halos)
+	RB_RenderContactShadows();
+#endif
+
 	// add light flares on lights that aren't obscured
 	RB_RenderFlares();
 
@@ -1437,6 +1442,10 @@ static const void *RB_DrawSurfs( const void *data ) {
 	RB_DebugGraphics();
 
 #ifdef USE_VULKAN
+	// zero-FBO depth-sliced atmospheric air haze & 2D scene-edge vignette + dlight edge glow (strictly before 2D HUD)
+	RB_RenderAtmosphere();
+	RB_RenderDirectVignette();
+
 	if ( cmd->refdef.switchRenderPass ) {
 		vk_end_render_pass();
 		vk_begin_main_render_pass();

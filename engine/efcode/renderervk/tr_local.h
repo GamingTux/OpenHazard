@@ -1067,6 +1067,7 @@ typedef struct {
 	vec3_t		color;
 	float		radius;
 	float		intensity;
+	float		shaftLength;
 	int			cluster;
 } worldBloomHalo_t;
 
@@ -1352,6 +1353,9 @@ typedef struct {
 	image_t					*dlightImage;	// inverse-quare highlight for projective adding
 	image_t					*flareImage;
 	image_t					*bloomHaloImage;	// procedural 2-lobe Gaussian glow for zero-FBO fake bloom
+	image_t					*lightShaftImage;	// procedural volumetric light-shaft cone texture
+	image_t					*contactShadowImage;// procedural soft Gaussian radial contact shadow
+	image_t					*vignetteImage;		// procedural radial alpha edge vignette for zero-FBO Direct-FX
 	image_t					*blackImage;
 	image_t					*whiteImage;			// full of 0xff
 	image_t					*identityLightImage;	// full of tr.identityLightByte
@@ -1365,6 +1369,11 @@ typedef struct {
 	shader_t				*flareShader;
 	shader_t				*bloomHaloShader;
 	shader_t				*dlightCoronaShader;
+	shader_t				*lightShaftShader;
+	shader_t				*contactShadowShader;
+	shader_t				*atmosphereShader;
+	shader_t				*vignetteShader;
+	shader_t				*edgeGlowShader;
 	shader_t				*sunShader;
 
 	int						numLightmaps;
@@ -1519,6 +1528,13 @@ extern cvar_t	*r_entityLighting;
 extern cvar_t	*r_dlightFlares;
 extern cvar_t	*r_fakeBloom;
 extern cvar_t	*r_fakeBloomIntensity;
+extern cvar_t	*r_lightShafts;
+extern cvar_t	*r_lightShaftsIntensity;
+extern cvar_t	*r_contactShadows;
+extern cvar_t	*r_envSheen;
+extern cvar_t	*r_atmosphere;
+extern cvar_t	*r_atmosphereIntensity;
+extern cvar_t	*r_dlightGlow;
 extern cvar_t	*r_normalMapping;
 extern cvar_t	*r_normalStrength;
 extern cvar_t	*r_normalSpec;
@@ -1865,7 +1881,11 @@ void R_ClearFlares( void );
 
 void RB_AddFlare( void *surface, int fogNum, vec3_t point, vec3_t color, vec3_t normal );
 void RB_AddDlightFlares( void );
+int  R_WorldPointCluster( const vec3_t p );
 void RB_RenderFlares( void );
+void RB_RenderContactShadows( void );
+void RB_RenderAtmosphere( void );
+void RB_RenderDirectVignette( void );
 
 /*
 ============================================================

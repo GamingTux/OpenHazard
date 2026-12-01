@@ -109,6 +109,13 @@ cvar_t	*r_entityLighting;
 cvar_t	*r_dlightFlares;
 cvar_t	*r_fakeBloom;
 cvar_t	*r_fakeBloomIntensity;
+cvar_t	*r_lightShafts;
+cvar_t	*r_lightShaftsIntensity;
+cvar_t	*r_contactShadows;
+cvar_t	*r_envSheen;
+cvar_t	*r_atmosphere;
+cvar_t	*r_atmosphereIntensity;
+cvar_t	*r_dlightGlow;
 cvar_t	*r_normalMapping;
 cvar_t	*r_normalStrength;
 cvar_t	*r_normalSpec;
@@ -1777,7 +1784,7 @@ static void R_Register( void )
 
 	r_dither = ri.Cvar_Get( "r_dither", "0", CVAR_ARCHIVE_ND );
 	ri.Cvar_CheckRange( r_dither, "0", "1", CV_INTEGER );
-	ri.Cvar_SetDescription(r_dither, "Set dithering mode:\n 0 - disabled\n 1 - ordered\nRequires " S_COLOR_CYAN "\\r_fbo 1." );
+	ri.Cvar_SetDescription(r_dither, "Set anti-banding dithering mode (works zero-FBO in Direct-FX via 3-op IGN and with \\r_fbo 1):\n 0 - disabled\n 1 - enabled" );
 	ri.Cvar_SetGroup( r_dither, CVG_RENDERER );
 
 	r_presentBits = ri.Cvar_Get( "r_presentBits", "24", CVAR_ARCHIVE_ND | CVAR_LATCH );
@@ -1938,17 +1945,13 @@ static void R_Register( void )
 		" -2 - first integrated GPU" );
 	r_device->modified = qfalse;
 
-#ifdef __ANDROID__
 	r_fbo = ri.Cvar_Get( "r_fbo", "0", CVAR_ARCHIVE_ND | CVAR_LATCH );
-#else
-	r_fbo = ri.Cvar_Get( "r_fbo", "1", CVAR_ARCHIVE_ND | CVAR_LATCH );
-#endif
-	ri.Cvar_SetDescription( r_fbo, "Use framebuffer objects, enables gamma correction in windowed mode and allows arbitrary video size and screenshot/video capture.\n Required for bloom, HDR rendering, anti-aliasing and greyscale effects." );
+	ri.Cvar_SetDescription( r_fbo, "Optional offscreen framebuffer objects (0 = default zero-FBO Direct-FX for maximum FPS on Pi 5 & desktop; 1 = legacy FBO path for FBO bloom/SSAO/HDR/CAS)." );
 	r_hdr = ri.Cvar_Get( "r_hdr", "0", CVAR_ARCHIVE_ND | CVAR_LATCH );
 	ri.Cvar_SetDescription(r_hdr, "Enables high dynamic range frame buffer texture format. Requires \\r_fbo 1.\n -1: 4-bit, for testing purposes, heavy color banding, might not work on all systems\n  0: 8 bit, default, moderate color banding with multi-stage shaders\n  1: 16 bit, enhanced blending precision, no color banding, might decrease performance on AMD / Intel GPUs\n" );
-	r_bloom = ri.Cvar_Get( "r_bloom", "1", CVAR_ARCHIVE_ND | CVAR_LATCH );
+	r_bloom = ri.Cvar_Get( "r_bloom", "0", CVAR_ARCHIVE_ND | CVAR_LATCH );
 	ri.Cvar_CheckRange( r_bloom, "0", "1", CV_INTEGER );
-	ri.Cvar_SetDescription(r_bloom, "Enables bloom post-processing effect. Requires \\r_fbo 1.");
+	ri.Cvar_SetDescription(r_bloom, "Enables legacy FBO bloom post-processing effect (requires \\r_fbo 1; default zero-FBO glow uses \\r_fakeBloom 1).");
 	r_bloom_downscale = ri.Cvar_Get( "r_bloom_downscale", "0", CVAR_ARCHIVE_ND | CVAR_LATCH );
 	ri.Cvar_CheckRange( r_bloom_downscale, "0", "4", CV_INTEGER );
 	ri.Cvar_SetDescription( r_bloom_downscale, "Bloom extraction downscale divisor (0 = auto: 4 on Raspberry Pi 5 / mobile TBDR, 2 on desktop; 2 = half-res, 4 = quarter-res)." );
@@ -1958,7 +1961,7 @@ static void R_Register( void )
 
 	r_tonemap = ri.Cvar_Get( "r_tonemap", "1", CVAR_ARCHIVE_ND );
 	ri.Cvar_CheckRange( r_tonemap, "0", "1", CV_INTEGER );
-	ri.Cvar_SetDescription( r_tonemap, "Filmic highlight roll-off + micro-contrast tonemapping (works with both \\r_fbo 1 and Direct on-chip subpass \\r_directPost 1):\n 0: Off (classic)\n 1: Filmic highlight roll-off" );
+	ri.Cvar_SetDescription( r_tonemap, "Filmic highlight roll-off + micro-contrast tonemapping (works zero-FBO in Direct-FX, with \\r_directPost 1, and with \\r_fbo 1):\n 0: Off (classic)\n 1: Filmic highlight roll-off" );
 	r_sharpen = ri.Cvar_Get( "r_sharpen", "0.0", CVAR_ARCHIVE_ND );
 	ri.Cvar_CheckRange( r_sharpen, "0.0", "1.0", CV_FLOAT );
 	ri.Cvar_SetDescription( r_sharpen, "AMD FidelityFX Contrast Adaptive Sharpening (CAS) strength in post-processing (0.0 = off, 0.35 = subtle, 0.70 = crisp; requires \\r_fbo 1)." );
@@ -1970,10 +1973,10 @@ static void R_Register( void )
 	ri.Cvar_SetDescription( r_ssao_intensity, "Strength of Screen-Space Ambient Occlusion darkening (requires \\r_ssao 1)." );
 	r_directPost = ri.Cvar_Get( "r_directPost", "0", CVAR_ARCHIVE_ND | CVAR_LATCH );
 	ri.Cvar_CheckRange( r_directPost, "0", "1", CV_INTEGER );
-	ri.Cvar_SetDescription( r_directPost, "Optional 2-subpass Vulkan post-FX inside \\r_fbo 0 (enables full post-HUD Gamma/Overbright/Vignette/Greyscale without an FBO; 0 = fast zero-subpass in-shader Filmic Tonemap + IGN Dither, best for Pi 5)." );
+	ri.Cvar_SetDescription( r_directPost, "Optional 2-subpass Vulkan post-FX inside \\r_fbo 0 (0 = default fast zero-subpass Direct-FX with in-shader Filmic Tonemap, IGN Dither & 2D Vignette)." );
 	r_vignette = ri.Cvar_Get( "r_vignette", "0.12", CVAR_ARCHIVE_ND );
 	ri.Cvar_CheckRange( r_vignette, "0.0", "0.5", CV_FLOAT );
-	ri.Cvar_SetDescription( r_vignette, "Subtle cinematic edge vignette strength (0.0 = off, 0.12 = subtle, 0.30 = dramatic; works with \\r_directPost 1 and \\r_fbo 1)." );
+	ri.Cvar_SetDescription( r_vignette, "Subtle cinematic edge vignette strength (0.0 = off, 0.12 = subtle, 0.25 = strong; works zero-FBO in Direct-FX without darkening the HUD)." );
 	r_entityLighting = ri.Cvar_Get( "r_entityLighting", "1", CVAR_ARCHIVE_ND );
 	ri.Cvar_CheckRange( r_entityLighting, "0", "1", CV_INTEGER );
 	ri.Cvar_SetDescription( r_entityLighting, "Enhanced Half-Lambert wrap shading, grazing rim highlight, and directional specular on characters, Borg, and weapons (zero GPU cost)." );
@@ -1986,6 +1989,27 @@ static void R_Register( void )
 	r_fakeBloomIntensity = ri.Cvar_Get( "r_fakeBloomIntensity", "0.60", CVAR_ARCHIVE_ND );
 	ri.Cvar_CheckRange( r_fakeBloomIntensity, "0.0", "1.5", CV_FLOAT );
 	ri.Cvar_SetDescription( r_fakeBloomIntensity, "Brightness intensity of zero-FBO Fake-Bloom halos (0.0 = off, 0.60 = balanced, 1.0 = strong)." );
+	r_lightShafts = ri.Cvar_Get( "r_lightShafts", "1", CVAR_ARCHIVE_ND );
+	ri.Cvar_CheckRange( r_lightShafts, "0", "1", CV_INTEGER );
+	ri.Cvar_SetDescription( r_lightShafts, "Zero-FBO volumetric fake light-shaft cones under ceiling & wall lamps (single batched Z-tested draw)." );
+	r_lightShaftsIntensity = ri.Cvar_Get( "r_lightShaftsIntensity", "0.50", CVAR_ARCHIVE_ND );
+	ri.Cvar_CheckRange( r_lightShaftsIntensity, "0.0", "1.5", CV_FLOAT );
+	ri.Cvar_SetDescription( r_lightShaftsIntensity, "Brightness intensity of zero-FBO volumetric light shafts (0.0 = off, 0.50 = atmospheric, 1.0 = strong)." );
+	r_contactShadows = ri.Cvar_Get( "r_contactShadows", "1", CVAR_ARCHIVE_ND );
+	ri.Cvar_CheckRange( r_contactShadows, "0", "1", CV_INTEGER );
+	ri.Cvar_SetDescription( r_contactShadows, "Zero-FBO soft radial contact shadows grounded on floors beneath characters, Borg, and props (single batch; auto-disabled when stencil/projection r_shadows >= 2)." );
+	r_envSheen = ri.Cvar_Get( "r_envSheen", "1", CVAR_ARCHIVE_ND );
+	ri.Cvar_CheckRange( r_envSheen, "0", "1", CV_INTEGER );
+	ri.Cvar_SetDescription( r_envSheen, "Dynamic view-reflection Fresnel metallic sheen on Borg armor, characters, and view-weapons (zero GPU cost)." );
+	r_atmosphere = ri.Cvar_Get( "r_atmosphere", "1", CVAR_ARCHIVE_ND );
+	ri.Cvar_CheckRange( r_atmosphere, "0", "1", CV_INTEGER );
+	ri.Cvar_SetDescription( r_atmosphere, "Zero-FBO depth-sliced atmospheric air haze tinted to the current room lighting for spatial depth in large chambers & corridors." );
+	r_atmosphereIntensity = ri.Cvar_Get( "r_atmosphereIntensity", "0.50", CVAR_ARCHIVE_ND );
+	ri.Cvar_CheckRange( r_atmosphereIntensity, "0.0", "1.5", CV_FLOAT );
+	ri.Cvar_SetDescription( r_atmosphereIntensity, "Strength of zero-FBO distance atmosphere haze (0.0 = off, 0.50 = subtle, 1.0 = moody)." );
+	r_dlightGlow = ri.Cvar_Get( "r_dlightGlow", "1", CVAR_ARCHIVE_ND );
+	ri.Cvar_CheckRange( r_dlightGlow, "0", "1", CV_INTEGER );
+	ri.Cvar_SetDescription( r_dlightGlow, "Subtle zero-FBO peripheral screen-edge glow from nearby dynamic lights (phaser fire, Borg energy, explosions) without affecting the HUD." );
 	r_normalMapping = ri.Cvar_Get( "r_normalMapping", "1", CVAR_ARCHIVE_ND );
 	ri.Cvar_CheckRange( r_normalMapping, "0", "1", CV_INTEGER );
 	ri.Cvar_SetDescription( r_normalMapping, "Tangent-space normal mapping & crevice micro-AO for <stem>_nh companion maps (works with both \\r_fbo 0 and \\r_fbo 1)." );
@@ -2008,7 +2032,7 @@ static void R_Register( void )
 	ri.Cvar_SetDescription( r_ext_supersample, "Super-sample anti-aliasing, requires \\r_fbo 1." );
 	r_ext_alpha_to_coverage = ri.Cvar_Get( "r_ext_alpha_to_coverage", "1", CVAR_ARCHIVE_ND | CVAR_LATCH );
 	ri.Cvar_CheckRange( r_ext_alpha_to_coverage, "0", "1", CV_INTEGER );
-	ri.Cvar_SetDescription( r_ext_alpha_to_coverage, "Enables alpha-to-coverage multisampling, requires \\r_fbo 1." );
+	ri.Cvar_SetDescription( r_ext_alpha_to_coverage, "Enables alpha-to-coverage multisampling for crisp grates/foliage (works zero-FBO with MSAA)." );
 
 	r_renderWidth = ri.Cvar_Get( "r_renderWidth", "800", CVAR_ARCHIVE_ND | CVAR_LATCH );
 	ri.Cvar_CheckRange( r_renderWidth, "96", NULL, CV_INTEGER );

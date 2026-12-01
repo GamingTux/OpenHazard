@@ -1278,6 +1278,7 @@ static void RB_CalcDiffuseColor_scalar( unsigned char *colors )
 	if ( enhanced ) {
 		vec3_t rimLight;
 		vec3_t viewOrigin;
+		qboolean doSheen = ( r_envSheen && r_envSheen->integer ) ? qtrue : qfalse;
 		VectorCopy( backEnd.or.viewOrigin, viewOrigin );
 		rimLight[0] = ambientLight[0] * 0.55f + directedLight[0] * 0.45f;
 		rimLight[1] = ambientLight[1] * 0.55f + directedLight[1] * 0.45f;
@@ -1285,7 +1286,7 @@ static void RB_CalcDiffuseColor_scalar( unsigned char *colors )
 
 		for ( i = 0; i < numVertexes; i++, v += 4, normal += 4 ) {
 			vec3_t viewer, halfv;
-			float len2, invLen, ndotv, rim, diff, wrap, shade, spec, ndoth;
+			float len2, invLen, ndotv, rim, diff, wrap, shade, spec, ndoth, envSheen;
 
 			incoming = DotProduct( normal, lightDir );
 			diff = ( incoming > 0.0f ) ? incoming : 0.0f;
@@ -1294,11 +1295,12 @@ static void RB_CalcDiffuseColor_scalar( unsigned char *colors )
 			else if ( wrap > 1.0f ) wrap = 1.0f;
 			shade = diff * 0.62f + wrap * 0.38f;
 
-			// View-dependent grazing rim highlight + subtle directional specular (0 GPU cost!)
+			// View-dependent grazing rim highlight, directional specular & synthetic corridor metallic reflection (0 GPU cost!)
 			viewer[0] = viewOrigin[0] - v[0];
 			viewer[1] = viewOrigin[1] - v[1];
 			viewer[2] = viewOrigin[2] - v[2];
 			len2 = DotProduct( viewer, viewer );
+			envSheen = 0.0f;
 			if ( len2 > 1e-6f ) {
 				invLen = 1.0f / sqrtf( len2 );
 				viewer[0] *= invLen;
@@ -1309,6 +1311,19 @@ static void RB_CalcDiffuseColor_scalar( unsigned char *colors )
 				else if ( ndotv > 1.0f ) ndotv = 1.0f;
 				rim = 1.0f - ndotv;
 				rim = rim * rim * rim * ( 0.14f + 0.22f * shade );
+
+				if ( doSheen ) {
+					float rx = 2.0f * ndotv * normal[0] - viewer[0];
+					float ry = 2.0f * ndotv * normal[1] - viewer[1];
+					float rz = 2.0f * ndotv * normal[2] - viewer[2];
+					float f1 = 1.0f - ndotv;
+					float f2 = f1 * f1;
+					float fresnel = 0.10f + 0.90f * f2 * f2;
+					float overhead = ( rz > 0.20f ) ? ( ( rz - 0.20f ) * ( 1.0f / 0.80f ) ) : 0.0f;
+					float sideBand = 0.5f + 0.5f * ( rx * ry );
+					overhead = overhead * overhead;
+					envSheen = fresnel * ( overhead * 0.34f + sideBand * 0.08f ) * ( 0.35f + 0.65f * shade );
+				}
 
 				spec = 0.0f;
 				if ( diff > 0.0f ) {
@@ -1330,11 +1345,11 @@ static void RB_CalcDiffuseColor_scalar( unsigned char *colors )
 				spec = 0.0f;
 			}
 
-			j = myftol( ambientLight[0] + ( shade + spec ) * directedLight[0] + rim * rimLight[0] );
+			j = myftol( ambientLight[0] + ( shade + spec ) * directedLight[0] + ( rim + envSheen ) * rimLight[0] );
 			colors[i*4+0] = ( j > 255 ) ? 255 : ( j < 0 ? 0 : j );
-			j = myftol( ambientLight[1] + ( shade + spec ) * directedLight[1] + rim * rimLight[1] );
+			j = myftol( ambientLight[1] + ( shade + spec ) * directedLight[1] + ( rim + envSheen ) * rimLight[1] );
 			colors[i*4+1] = ( j > 255 ) ? 255 : ( j < 0 ? 0 : j );
-			j = myftol( ambientLight[2] + ( shade + spec ) * directedLight[2] + rim * rimLight[2] );
+			j = myftol( ambientLight[2] + ( shade + spec ) * directedLight[2] + ( rim + envSheen ) * rimLight[2] );
 			colors[i*4+2] = ( j > 255 ) ? 255 : ( j < 0 ? 0 : j );
 			colors[i*4+3] = 255;
 		}
