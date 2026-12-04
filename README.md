@@ -12,7 +12,7 @@
 
 ## Screenshots (Raspberry Pi 5 — 1920×1080 Native Zero-FBO Vulkan Direct-FX)
 
-| Singleplayer (`borg2` — Direct-FX, 4× MSAA, Normal Maps, Fake-Bloom @ 40 FPS) | Live F8 Comparison — Vanilla 2000 vs. OpenHazard Direct-FX |
+| Singleplayer (`borg2` — Direct-FX, 4× MSAA, 2× HD ASTC, Normal Maps @ 48 FPS) | Live F8 Comparison — Vanilla 2000 (62 FPS) vs. Direct-FX (48 FPS) |
 | :---: | :---: |
 | ![OpenHazard Singleplayer Direct-FX](docs/images/sp-borg2-vulkan.jpg) | ![Vanilla 2000 vs OpenHazard Direct-FX](docs/images/sp-vanilla-vs-direct-fx.jpg) |
 
@@ -47,6 +47,9 @@
   - **Live F8 A/B Toggle & LCARS OpenHazard Setup Menu:** Press **F8** anytime to toggle between **Vanilla 2000** and **Direct-FX + 2× HD ASTC** without touching your saved config (`oh_restore` returns to your everyday settings), or tune every Direct-FX option live inside the native bilingual (DE/EN) LCARS Setup menu.
 - **Native Hardware-ASTC Texture Packs (KTX1):** Automatic `textureCompressionASTC_LDR` loading (`r_ext_compressed_textures 1`, `r_hdTextures 1`) for 2× HD `.ktx` ASTC packs with precomputed mipmaps (~70% VRAM savings on Pi 4/5 & Apple Silicon), `16×` Anisotropic Filtering, and hardware LOD bias (`r_mipLodBias -0.35`).
 - **Singleplayer + Skippable Cutscenes & Built-in Bink:** Native 64-bit `efgame` / `efui` modules (`efspconfig.cfg`) with a statically linked, LGPLv2.1+ **Bink-only FFmpeg 7.1.1** decoder, instant cutscene & FMV skipping (`Space`/`Enter`/`ESC`/Gamepad), and true **Hor+ Widescreen FOV** (`cg_fovAspectAdjust 1`).
+- **Retail Mission Fixes & Restored Cut Content (`g_missionFixes 1`, `g_restoreCutContent 1`):**
+  - **Active now:** Runtime fixes for 11 confirmed retail campaign/script bugs (including trigger/paintarget typos and the `_brig` friendly-fire transition & crew spawn race) plus the restored cut **`voy4` Biessman *"Just making sure!"* scene** (`voy4/recon.ibi`) — all without modifying retail `.pk3` files.
+  - **Planned `g_restoreCutContent` expansion:** Restoring the cut 3rd Lt. Foster mercy-kill path in `borg3`, the cut Borg/Foster finale intervention & 4th Vohrsoth chest-beam attack in `forgeboss`, the 3 commented-out Holodeck programs (*Camelot*, *High Noon*, *Klingon Temple*) + hidden Holodeck maps, the *Forge Seed* library entry, `voy16` Doctor interaction, and `give bonusweapons`.
 - **100% Retail Multiplayer Compatibility:** `openhazard-mp` (`hmconfig.cfg`) and `openhazard-ded` (`hmconfig_server.cfg`) execute unmodified retail QVMs (`ui.qvm`, `cgame.qvm`, `qagame.qvm`) via native **ARM64 (`vm_aarch64.c`)** and **x86_64 (`vm_x86.c`)** JIT compilers, with active community master servers (`master.stvef.org`, `master.stef1.daggolin.de`, `efmaster.tjps.eu`) and dynamic `libcurl` HTTP fast map downloads.
 - **Audio & Cross-Platform Portability:** Native **OpenAL 3D spatial audio** (`s_useOpenAL 1`) with **OpenAL Soft HRTF** (`s_alHrtf`), multithreaded SMP rendering (`r_smp 1`), dynamic page-size JIT (`4 / 16 / 64 KB`), `64 KB` ELF alignment, and automatic `VK_KHR_portability_subset` for macOS MoltenVK.
 
@@ -124,6 +127,8 @@ cpack --config build/CPackConfig.cmake -B build
 | `r_gpuAutoTune` | `1` | Auto-tune Direct-FX MSAA/AF profiles for Pi 4, Pi 5, and CPU rasterizers (`0` = manual override) |
 | `r_swapInterval` | `2` | Vulkan present mode: `0` = Immediate, `1` = VSync FIFO, `2` = Low-latency Mailbox |
 | `s_useOpenAL` | `1` | OpenAL 3D spatial audio with HRTF (`s_alHrtf`, automatic SDL fallback) |
+| `g_missionFixes` | `1` | Runtime fixes for confirmed retail SP campaign & `_brig` script bugs (no `.pk3` edits) |
+| `g_restoreCutContent` | `1` | Restores cut SP content (`voy4` Biessman scene live; additional story/boss/holodeck content planned) |
 
 ---
 

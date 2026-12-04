@@ -391,11 +391,11 @@
       <div class="gallery">
         <figure class="shot">
           <img src="images/sp-borg2-vulkan.jpg" alt="OpenHazard Singleplayer Borg Cube running Zero-FBO Direct-FX on Raspberry Pi 5" loading="lazy" />
-          <figcaption><strong>Singleplayer (<code>borg2</code>)</strong> — Zero-FBO Direct-FX: 4× MSAA + Alpha-to-Coverage, 2× HD ASTC textures, normal-mapped micro-relief, fake-bloom halos &amp; enhanced entity lighting (40 FPS @ 1080p on Pi 5).</figcaption>
+          <figcaption><strong>Singleplayer (<code>borg2</code>)</strong> — Zero-FBO Direct-FX: 4× MSAA + Alpha-to-Coverage, 2× HD ASTC textures, normal-mapped 3D floor relief, fake-bloom halos, volumetric light-shafts &amp; metallic weapon sheen (<strong>48 FPS @ 1080p on Pi 5</strong>).</figcaption>
         </figure>
         <figure class="shot">
           <img src="images/sp-vanilla-vs-direct-fx.jpg" alt="F8 Live Comparison: Vanilla 2000 vs OpenHazard Direct-FX on Raspberry Pi 5" loading="lazy" />
-          <figcaption><strong>Instant F8 A/B Comparison</strong> — Press <code>F8</code> anytime in-game to switch live between authentic <strong>Vanilla 2000</strong> and <strong>OpenHazard Direct-FX + 2× HD ASTC</strong>.</figcaption>
+          <figcaption><strong>Instant F8 A/B Comparison</strong> — Press <code>F8</code> anytime in-game to switch live between authentic <strong>Vanilla 2000 (62 FPS)</strong> and <strong>OpenHazard Direct-FX + 2× HD ASTC + Normal Maps (48 FPS)</strong>.</figcaption>
         </figure>
         <figure class="shot">
           <img src="images/ui-openhazard-setup.jpg" alt="OpenHazard Native LCARS Direct-FX Setup Menu" loading="lazy" />
@@ -435,6 +435,10 @@
         <div class="card">
           <h3>OpenAL 3D HRTF &amp; HTTP FastDL</h3>
           <p>OpenAL Soft binaural 3D headphone audio with accurate SP dialog/subtitle timing and SDL fallback, plus dynamically loaded <code>libcurl</code> HTTP fast map downloads for Holomatch servers.</p>
+        </div>
+        <div class="card">
+          <h3>Mission Fixes &amp; Restored Content</h3>
+          <p>Runtime fixes for 11 retail campaign &amp; <code>_brig</code> bugs (<code>g_missionFixes 1</code>) plus restored cut content (<code>g_restoreCutContent 1</code>): <code>voy4</code> Biessman scene live today; cut <code>borg3</code> 3rd Foster path, <code>forgeboss</code> Borg finale &amp; chest-beam, and 3 Holodeck missions planned.</p>
         </div>
       </div>
     </section>
