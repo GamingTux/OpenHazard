@@ -7,3 +7,7 @@ third_party/ffmpeg-bink/
 *~
 .vscode/
 .idea/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
