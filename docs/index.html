@@ -364,7 +364,7 @@
   <main class="container">
     <section class="hero">
       <div class="badge-row">
-        <span class="pill">v1.1.0 · Zero-FBO Direct-FX Vulkan</span>
+        <span class="pill">v1.1.1 · Zero-FBO Direct-FX &amp; Restored Content</span>
         <span class="pill blue">Singleplayer + Holomatch MP + Dedicated</span>
         <span class="pill teal">Linux · macOS · Windows · Pi 4/5</span>
       </div>
@@ -372,11 +372,11 @@
       <p class="subtitle">
         <strong>OpenHazard</strong> unifies Singleplayer, Holomatch Multiplayer, and the Dedicated Server
         on one clean 64-bit engine and <strong>Zero-FBO Direct-FX</strong> Vulkan renderer — delivering
-        normal maps, volumetric light-shafts, fake-bloom, contact shadows, filmic tonemapping, built-in Bink
-        cutscenes, and OpenAL 3D HRTF at <strong>40–60 FPS @ 1080p on Raspberry Pi 5</strong>.
+        normal maps, volumetric light-shafts, Phaser beam glow, fake-bloom, contact shadows, filmic tonemapping,
+        restored cut SP content, built-in Bink cutscenes, and OpenAL 3D HRTF at <strong>40–60 FPS @ 1080p on Raspberry Pi 5</strong>.
       </p>
       <div class="cta-row">
-        <a class="btn btn-primary" href="https://github.com/GamingTux/OpenHazard/releases/latest">Download v1.1.0 Portable Release</a>
+        <a class="btn btn-primary" href="https://github.com/GamingTux/OpenHazard/releases/latest">Download v1.1.1 Portable Release</a>
         <a class="btn btn-secondary" href="https://github.com/GamingTux/OpenHazard">View Source on GitHub</a>
       </div>
       <div class="notice">
@@ -417,8 +417,8 @@
           <p>On-chip 4× MSAA + Alpha-to-Coverage, tangent-space normal maps with crevice micro-AO &amp; heightmap relief, zero-subpass Filmic S-curve tonemapping, and 3-op IGN anti-banding dither — zero offscreen DRAM round-trips.</p>
         </div>
         <div class="card">
-          <h3>Fake-Bloom, Light-Shafts &amp; Atmosphere</h3>
-          <p>Automatic BSP light extraction powers single-batch Z-tested Gaussian lamp halos, volumetric ceiling light-shaft cones, room-tinted depth-sliced air haze, soft radial floor contact shadows, and dynamic-light edge glow.</p>
+          <h3>Beam Glow, Fake-Bloom &amp; Light-Shafts</h3>
+          <p>Unified single-batch Z-tested Gaussian lamp halos, volumetric ceiling light-shafts with drifting light motes, Phaser &amp; energy beam glow sheaths, per-dlight <code>vkCmdSetScissor</code> tile culling, depth-sliced haze, and soft floor contact shadows.</p>
         </div>
         <div class="card">
           <h3>Dynamic Entity Sheen &amp; 2× HD ASTC</h3>
@@ -437,8 +437,8 @@
           <p>OpenAL Soft binaural 3D headphone audio with accurate SP dialog/subtitle timing and SDL fallback, plus dynamically loaded <code>libcurl</code> HTTP fast map downloads for Holomatch servers.</p>
         </div>
         <div class="card">
-          <h3>Mission Fixes &amp; Restored Content</h3>
-          <p>Runtime fixes for 11 retail campaign &amp; <code>_brig</code> bugs (<code>g_missionFixes 1</code>) plus restored cut content (<code>g_restoreCutContent 1</code>): <code>voy4</code> Biessman scene live today; cut <code>borg3</code> 3rd Foster path, <code>forgeboss</code> Borg finale &amp; chest-beam, and 3 Holodeck missions planned.</p>
+          <h3>Mission Fixes &amp; Restored Cut Content</h3>
+          <p>Runtime fixes for 11 retail campaign &amp; <code>_brig</code> bugs (<code>g_missionFixes 1</code>) plus full <code>g_restoreCutContent 1</code> restoration (toggleable in LCARS Setup): <code>borg3</code> 3rd Foster mercy-kill path, <code>forgeboss</code> Borg/Foster finale &amp; 4th Vohrsoth chest-beam, all 10 Holodeck maps, <em>Forge Seed</em> 3D library entry, <code>voy4</code>/<code>voy16</code> scenes, and <code>give bonusweapons</code>.</p>
         </div>
       </div>
     </section>
