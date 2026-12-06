@@ -838,7 +838,7 @@ qboolean CG_WeaponSelectable( int i )
 {
 	int	usage_for_weap;
 
-	if (i > MAX_PLAYER_WEAPONS)
+	if ( i < FIRST_WEAPON || i >= WP_NUM_WEAPONS )
 	{	
 #ifndef FINAL_BUILD
 		Com_Printf("CG_WeaponSelectable() passed illegal index of %d!\n",i);
@@ -892,10 +892,10 @@ void CG_NextWeapon_f( void ) {
 	original = cg.weaponSelect;
 
 	
-	for ( i = 0 ; i <= MAX_PLAYER_WEAPONS ; i++ ) {
+	for ( i = 0 ; i < WP_NUM_WEAPONS ; i++ ) {
 		cg.weaponSelect++;
 
-		if ( cg.weaponSelect < FIRST_WEAPON || cg.weaponSelect > MAX_PLAYER_WEAPONS) { 
+		if ( cg.weaponSelect < FIRST_WEAPON || cg.weaponSelect >= WP_NUM_WEAPONS ) { 
 			cg.weaponSelect = FIRST_WEAPON; 
 		}
 		
@@ -930,10 +930,10 @@ void CG_PrevWeapon_f( void ) {
 	cg.weaponSelectTime = cg.time;
 	original = cg.weaponSelect;
 
-	for ( i = 0 ; i <= MAX_PLAYER_WEAPONS ; i++ ) {
+	for ( i = 0 ; i < WP_NUM_WEAPONS ; i++ ) {
 		cg.weaponSelect--;
-		if ( cg.weaponSelect < FIRST_WEAPON || cg.weaponSelect > MAX_PLAYER_WEAPONS) { 
-			cg.weaponSelect = MAX_PLAYER_WEAPONS;
+		if ( cg.weaponSelect < FIRST_WEAPON || cg.weaponSelect >= WP_NUM_WEAPONS ) { 
+			cg.weaponSelect = WP_NUM_WEAPONS - 1;
 		}
 		
 		if ( CG_WeaponSelectable( cg.weaponSelect ) ) {

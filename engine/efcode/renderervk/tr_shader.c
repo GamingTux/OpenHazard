@@ -3790,6 +3790,47 @@ static shader_t *FinishShader( void ) {
 		}
 	}
 
+	// Precompute zero-FBO energy beam glow classification once at load time (O(1) per-frame lookup in RB_RenderBeamGlow)
+	{
+		image_t *bImg = NULL;
+		qboolean isEmissive = qfalse;
+		qboolean isExcluded = qfalse;
+		int bs;
+
+		if ( Q_stristr( shader.name, "smoke" ) || Q_stristr( shader.name, "rope" ) ||
+			Q_stristr( shader.name, "cable" ) || Q_stristr( shader.name, "wire" ) ||
+			Q_stristr( shader.name, "shadow" ) || Q_stristr( shader.name, "mark" ) ||
+			Q_stristr( shader.name, "decal" ) || Q_stristr( shader.name, "scorch" ) ||
+			Q_stristr( shader.name, "spark" ) ) {
+			isExcluded = qtrue;
+		} else {
+			for ( bs = 0; bs < MAX_SHADER_STAGES; bs++ ) {
+				if ( !stages[bs].active ) {
+					break;
+				}
+				if ( !bImg && stages[bs].bundle[0].image[0] &&
+					stages[bs].bundle[0].image[0] != tr.whiteImage &&
+					stages[bs].bundle[0].image[0] != tr.defaultImage ) {
+					bImg = stages[bs].bundle[0].image[0];
+				}
+				if ( ( stages[bs].stateBits & GLS_DSTBLEND_BITS ) == GLS_DSTBLEND_ONE ) {
+					isEmissive = qtrue;
+				}
+			}
+			if ( !isEmissive && (
+				Q_stristr( shader.name, "phaser" ) || Q_stristr( shader.name, "laser" ) ||
+				Q_stristr( shader.name, "beam" ) || Q_stristr( shader.name, "imod" ) ||
+				Q_stristr( shader.name, "plasma" ) || Q_stristr( shader.name, "bolt" ) ||
+				Q_stristr( shader.name, "elec" ) || Q_stristr( shader.name, "arc" ) ||
+				Q_stristr( shader.name, "borg" ) || Q_stristr( shader.name, "stasis" ) ||
+				Q_stristr( shader.name, "tetrion" ) || Q_stristr( shader.name, "energy" ) ) ) {
+				isEmissive = qtrue;
+			}
+		}
+		shader.beamGlowMode = isExcluded ? 2 : ( isEmissive ? 1 : 0 );
+		shader.beamGlowImg = bImg;
+	}
+
 	// determine which stage iterator function is appropriate
 	ComputeStageIteratorFunc();
 
@@ -4627,6 +4668,21 @@ static void CreateExternalShaders( void ) {
 		stages[0].stateBits = GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE;
 		tr.bloomHaloShader = FinishShader();
 		tr.dlightCoronaShader = tr.bloomHaloShader;
+	}
+
+	// Hardware depth-tested additive Gaussian beam aura shader for zero-FBO Phaser / laser / energy beam glow
+	{
+		image_t *beamImg = tr.beamGlowImage ? tr.beamGlowImage : tr.whiteImage;
+		InitShader( "<beamGlow>", LIGHTMAP_NONE );
+		shader.cullType = CT_TWO_SIDED;
+		shader.sort = SS_BLEND1;
+		stages[0].bundle[0].image[0] = beamImg;
+		stages[0].bundle[0].tcGen = TCGEN_TEXTURE;
+		stages[0].bundle[0].rgbGen = CGEN_EXACT_VERTEX;
+		stages[0].bundle[0].alphaGen = AGEN_VERTEX;
+		stages[0].active = qtrue;
+		stages[0].stateBits = GLS_SRCBLEND_ONE | GLS_DSTBLEND_ONE;
+		tr.beamGlowShader = FinishShader();
 	}
 
 	// Zero-FBO 2D scene-edge vignette overlay (rendered at end of 3D view, before HUD)

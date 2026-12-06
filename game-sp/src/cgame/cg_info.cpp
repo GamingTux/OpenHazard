@@ -228,7 +228,7 @@ static void MissionPrint_Line(objectives_t objective,int color,centity_t *cent,c
 	{
 		s = "\0";
 	}
-	else if (objective.status == OBJECTIVE_STAT_FAILED)
+	else if (objective.status == OBJECTIVE_STAT_FAILED || objective.status == OBJECTIVE_STAT_KILLED)
 	{
 		s = ingame_text[IGT_FAILED];
 	}
@@ -391,7 +391,8 @@ static void MissionInformation_Draw( centity_t *cent )
 				CG_DrawPic( 88,   missionYpos + (18 * (missionYcnt)),   16,  16, cgs.media.pending);	// Circle in front
 				color = CT_LTBLUE1;
 			}
-			else if (cent->gent->client->sess.mission_objectives[i].status == OBJECTIVE_STAT_FAILED)
+			else if (cent->gent->client->sess.mission_objectives[i].status == OBJECTIVE_STAT_FAILED ||
+					 cent->gent->client->sess.mission_objectives[i].status == OBJECTIVE_STAT_KILLED)
 			{
 				cgi_R_SetColor( colorTable[CT_LTRED1]);
 				CG_DrawPic( 88,   missionYpos + (18 * (missionYcnt)),   16,  16, cgs.media.notpending);	// Full Circle

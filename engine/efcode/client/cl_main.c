@@ -2096,8 +2096,10 @@ static const char *oh_saved_cvar_names[] = {
 	"r_dlightFlares",
 	"r_fakeBloom",
 	"r_fakeBloomIntensity",
+	"r_beamGlow",
 	"r_lightShafts",
 	"r_lightShaftsIntensity",
+	"r_lightMotes",
 	"r_contactShadows",
 	"r_envSheen",
 	"r_atmosphere",
@@ -2205,7 +2207,9 @@ static void CL_OpenHazardToggle_f( void ) {
 		Cvar_Set( "r_flares", "0" );
 		Cvar_Set( "r_dlightFlares", "0" );
 		Cvar_Set( "r_fakeBloom", "0" );
+		Cvar_Set( "r_beamGlow", "0" );
 		Cvar_Set( "r_lightShafts", "0" );
+		Cvar_Set( "r_lightMotes", "0" );
 		Cvar_Set( "r_contactShadows", "0" );
 		Cvar_Set( "r_envSheen", "0" );
 		Cvar_Set( "r_atmosphere", "0" );
@@ -2242,8 +2246,10 @@ static void CL_OpenHazardToggle_f( void ) {
 		Cvar_Set( "r_dlightFlares", "1" );
 		Cvar_Set( "r_fakeBloom", "1" );
 		Cvar_Set( "r_fakeBloomIntensity", "0.60" );
+		Cvar_Set( "r_beamGlow", "1" );
 		Cvar_Set( "r_lightShafts", "1" );
 		Cvar_Set( "r_lightShaftsIntensity", "0.50" );
+		Cvar_Set( "r_lightMotes", "1" );
 		Cvar_Set( "r_contactShadows", "1" );
 		Cvar_Set( "r_envSheen", "1" );
 		Cvar_Set( "r_atmosphere", "1" );

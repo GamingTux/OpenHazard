@@ -1,5 +1,6 @@
 
 #include "g_local.h"
+#include "g_restored.h"
 #include "g_functions.h"
 #include "boltons.h"
 #include "g_infostrings.h"
@@ -933,6 +934,7 @@ static void G_ApplyMissionSpawnVarFixes( void ) {
 
 	const char *classname = NULL;
 	const char *targetname = NULL;
+	const char *npc_targetname = NULL;
 	qboolean hasSoundSet = qfalse;
 	int i;
 
@@ -941,12 +943,18 @@ static void G_ApplyMissionSpawnVarFixes( void ) {
 			classname = spawnVars[i][1];
 		} else if ( !Q_stricmp( spawnVars[i][0], "targetname" ) ) {
 			targetname = spawnVars[i][1];
+		} else if ( !Q_stricmp( spawnVars[i][0], "npc_targetname" ) ) {
+			npc_targetname = spawnVars[i][1];
 		} else if ( !Q_stricmp( spawnVars[i][0], "soundSet" ) ) {
 			hasSoundSet = qtrue;
 		}
 	}
 	if ( !classname || !classname[0] ) {
 		return;
+	}
+
+	if ( doCut ) {
+		OH_Restored_PatchSpawnVars( classname, targetname, npc_targetname, spawnVars, &numSpawnVars, MAX_SPAWN_VARS );
 	}
 
 	// Cut-content restoration (voy4):
@@ -1331,6 +1339,7 @@ void G_SpawnEntitiesFromString( const char *entityString ) {
 	spawning = qtrue;
 	NPCsPrecached = qfalse;
 	numSpawnVars = 0;
+	OH_Restored_ResetLevelState();
 
 	// the worldspawn is not an actual entity, but it still
 	// has a "spawn" function to perform any global setup
@@ -1370,6 +1379,8 @@ void G_SpawnEntitiesFromString( const char *entityString ) {
 			G_SpawnGEntityFromSpawnVars();
 		}
 	}
+
+	OH_Restored_SpawnMapEntities();
 
 	//Search the entities for precache information
 	G_ParsePrecaches();

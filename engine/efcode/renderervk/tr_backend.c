@@ -1247,10 +1247,19 @@ static void RB_LightingPass( void )
 		dl = &backEnd.viewParms.dlights[i];
 		if ( dl->head )
 		{
+#ifdef USE_VULKAN
+			if ( !vk_set_dlight_scissor( dl ) ) {
+				continue;
+			}
+#endif
 			tess.light = dl;
 			RB_RenderLitSurfList( dl );
 		}
 	}
+
+#ifdef USE_VULKAN
+	vk_reset_dlight_scissor();
+#endif
 
 	tess.dlightPass = qfalse;
 

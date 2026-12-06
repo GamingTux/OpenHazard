@@ -1247,6 +1247,20 @@ void RB_CalcSpecularAlpha( unsigned char *alphas ) {
 **
 ** The basic vertex lighting calc
 */
+#if defined(__aarch64__) && !defined(_MSC_VER)
+#include <arm_neon.h>
+static ID_INLINE float OH_FastInvSqrt( float x ) {
+	float32x2_t v = vdup_n_f32( x );
+	float32x2_t e = vrsqrte_f32( v );
+	e = vmul_f32( e, vrsqrts_f32( vmul_f32( v, e ), e ) );
+	return vget_lane_f32( e, 0 );
+}
+#else
+static ID_INLINE float OH_FastInvSqrt( float x ) {
+	return 1.0f / sqrtf( x );
+}
+#endif
+
 static void RB_CalcDiffuseColor_scalar( unsigned char *colors )
 {
 	int				i, j;
@@ -1302,7 +1316,7 @@ static void RB_CalcDiffuseColor_scalar( unsigned char *colors )
 			len2 = DotProduct( viewer, viewer );
 			envSheen = 0.0f;
 			if ( len2 > 1e-6f ) {
-				invLen = 1.0f / sqrtf( len2 );
+				invLen = OH_FastInvSqrt( len2 );
 				viewer[0] *= invLen;
 				viewer[1] *= invLen;
 				viewer[2] *= invLen;
@@ -1332,7 +1346,7 @@ static void RB_CalcDiffuseColor_scalar( unsigned char *colors )
 					halfv[2] = lightDir[2] + viewer[2];
 					len2 = DotProduct( halfv, halfv );
 					if ( len2 > 1e-6f ) {
-						ndoth = DotProduct( normal, halfv ) / sqrtf( len2 );
+						ndoth = DotProduct( normal, halfv ) * OH_FastInvSqrt( len2 );
 						if ( ndoth > 0.0f ) {
 							float s2 = ndoth * ndoth;
 							float s4 = s2 * s2;

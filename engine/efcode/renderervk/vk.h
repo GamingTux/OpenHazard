@@ -680,6 +680,8 @@ typedef struct {
 	uint32_t bloomDownscale;
 
 	qboolean offscreenRender;
+	qboolean dlight_scissor_active;
+	VkRect2D dlight_scissor_rect;
 
 	qboolean windowAdjusted;
 	int		blitX0;

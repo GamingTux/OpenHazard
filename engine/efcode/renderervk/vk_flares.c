@@ -519,10 +519,32 @@ hardware depth-tested draw call using the procedural 2-lobe Gaussian glow shader
 Zero vk.dot_pipeline SSBO stalls, zero 1-frame lag, true Z-occlusion against walls/doors.
 ==================
 */
-static void RB_RenderBloomHalos( void ) {
+typedef struct {
+	vec3_t	origin;
+	vec3_t	color;
+	float	size;
+	float	intensity;
+} beamCapHalo_t;
+
+typedef struct {
+	vec3_t	start;
+	vec3_t	end;
+	vec3_t	color;
+	float	w0;
+	float	w1;
+	float	alpha;
+} beamSheath_t;
+
+#define MAX_BEAM_CAP_HALOS 16
+#define MAX_BEAM_SHEATHS   12
+
+static vec3_t rb_beamEdgeGlow = { 0.0f, 0.0f, 0.0f };
+static void RB_AppendLightMotes( int *drawn );
+
+static void RB_RenderBloomHalos( const beamCapHalo_t *caps, int numCaps ) {
 	const dlight_t *l;
 	int i, drawn = 0;
-	qboolean doStatic, doDynamic;
+	qboolean doStatic, doDynamic, doMotes;
 	float fakeIntensity;
 
 	if ( r_ohClassic && r_ohClassic->integer ) {
@@ -540,17 +562,12 @@ static void RB_RenderBloomHalos( void ) {
 		tr.world && tr.world->bloomHalos && tr.world->numBloomHalos > 0 ) ? qtrue : qfalse;
 	doDynamic = ( r_flares->integer && r_dlightFlares && r_dlightFlares->integer &&
 		backEnd.refdef.num_dlights > 0 ) ? qtrue : qfalse;
+	doMotes = ( r_lightMotes && r_lightMotes->integer &&
+		tr.world && tr.world->bloomHalos && tr.world->numBloomHalos > 0 ) ? qtrue : qfalse;
 
-	if ( !doStatic && !doDynamic ) {
+	if ( !doStatic && !doDynamic && !doMotes && numCaps <= 0 ) {
 		return;
 	}
-
-	backEnd.currentEntity = &tr.worldEntity;
-	backEnd.or = backEnd.viewParms.world;
-
-	// Restore world-space perspective MVP (RB_ShadowFinish may have bound ortho)
-	Com_Memcpy( vk_world.modelview_transform, backEnd.viewParms.world.modelMatrix, sizeof( vk_world.modelview_transform ) );
-	vk_update_mvp( NULL );
 
 	// 1. Static map light fixture soft Gaussian bloom halos (PVS + frustum + normal culled)
 	if ( doStatic ) {
@@ -704,8 +721,517 @@ static void RB_RenderBloomHalos( void ) {
 		}
 	}
 
+	// 3. Beam muzzle & impact cap halos (merged into the same *bloomHalo batch draw!)
+	for ( i = 0; i < numCaps; i++ ) {
+		const beamCapHalo_t *h = &caps[i];
+		vec3_t toCam, center, left, up;
+		float dist, invDist, camFade, nudge;
+		color4ub_t c;
+		int r, g, b;
+
+		VectorSubtract( backEnd.viewParms.or.origin, h->origin, toCam );
+		dist = VectorLength( toCam );
+		if ( dist < 8.0f || dist > 2400.0f ) {
+			continue;
+		}
+		invDist = 1.0f / dist;
+		if ( -DotProduct( toCam, backEnd.viewParms.or.axis[0] ) * invDist < 0.15f ) {
+			continue;
+		}
+
+		camFade = ( dist < 26.0f ) ? ( ( dist - 8.0f ) * ( 1.0f / 18.0f ) ) : 1.0f;
+		r = (int)( h->color[0] * h->intensity * camFade * 255.0f );
+		g = (int)( h->color[1] * h->intensity * camFade * 255.0f );
+		b = (int)( h->color[2] * h->intensity * camFade * 255.0f );
+		if ( r > 210 ) r = 210;
+		if ( g > 210 ) g = 210;
+		if ( b > 210 ) b = 210;
+		if ( r + g + b < 8 ) {
+			continue;
+		}
+
+		if ( !drawn ) {
+			RB_BeginSurface( tr.bloomHaloShader, 0 );
+			drawn = 1;
+		}
+
+		nudge = ( dist * 0.25f < 10.0f ) ? ( dist * 0.25f ) : 10.0f;
+		center[0] = h->origin[0] + toCam[0] * ( invDist * nudge );
+		center[1] = h->origin[1] + toCam[1] * ( invDist * nudge );
+		center[2] = h->origin[2] + toCam[2] * ( invDist * nudge );
+
+		VectorScale( backEnd.viewParms.or.axis[1], h->size, left );
+		VectorScale( backEnd.viewParms.or.axis[2], h->size, up );
+
+		c.rgba[0] = (byte)r;
+		c.rgba[1] = (byte)g;
+		c.rgba[2] = (byte)b;
+		c.rgba[3] = 255;
+
+		RB_AddQuadStamp( center, left, up, c );
+	}
+
+	// 4. Floating dust & energy motes inside nearby light shafts (same *bloomHalo batch draw!)
+	if ( doMotes ) {
+		RB_AppendLightMotes( &drawn );
+	}
+
 	if ( drawn ) {
 		RB_EndSurface();
+	}
+}
+
+
+/*
+==================
+RB_RenderBeamGlow
+
+Zero-FBO Gaussian glow sheath + muzzle/impact bloom halos around all emissive
+energy beams (RT_LINE, RT_LINE2, RT_BEAM, RT_ELECTRICITY, RT_LIGHTNING) in
+BOTH Singleplayer and Holomatch Multiplayer: Phasers, Phaser Alt-Fire, I-Mod,
+Borg ocular/taser lasers, Dreadnought arcs, and energy barriers.
+==================
+*/
+static void RB_AddBeamCapHalo( beamCapHalo_t *caps, int *numCaps, const vec3_t pos, const vec3_t col, float size, float intensity ) {
+	int j;
+	for ( j = 0; j < *numCaps; j++ ) {
+		if ( DistanceSquared( caps[j].origin, pos ) < 16.0f * 16.0f ) {
+			if ( size > caps[j].size ) caps[j].size = size;
+			if ( intensity > caps[j].intensity ) {
+				caps[j].intensity = intensity;
+				VectorCopy( col, caps[j].color );
+			}
+			return;
+		}
+	}
+	if ( *numCaps >= MAX_BEAM_CAP_HALOS ) {
+		return;
+	}
+	VectorCopy( pos, caps[*numCaps].origin );
+	VectorCopy( col, caps[*numCaps].color );
+	caps[*numCaps].size = size;
+	caps[*numCaps].intensity = intensity;
+	( *numCaps )++;
+}
+
+static qboolean RB_AnalyzeBeamShader( qhandle_t hShader, qboolean forceEmissive, const image_t **outImg ) {
+	const shader_t *sh = hShader ? R_GetShaderByHandle( hShader ) : NULL;
+	if ( !sh || sh->defaultShader ) {
+		*outImg = NULL;
+		return forceEmissive;
+	}
+	*outImg = sh->beamGlowImg;
+	if ( sh->beamGlowMode == 2 ) {
+		return qfalse; // explicitly excluded (smoke/rope/cable/wire/shadow/mark/decal/scorch/spark)
+	}
+	return ( sh->beamGlowMode == 1 || forceEmissive ) ? qtrue : qfalse;
+}
+
+static void RB_QueueBeamSheath( beamSheath_t *sheaths, int *numSheaths,
+	const vec3_t start, const vec3_t end, float w0, float w1,
+	const vec3_t rawCol, float alpha, const image_t *img )
+{
+	vec3_t col;
+	float len, maxC, luma;
+	int j;
+
+	len = Distance( start, end );
+	if ( len < 22.0f || len > 4096.0f ) {
+		return; // skip tiny spark trails & degenerate slivers
+	}
+
+	VectorCopy( rawCol, col );
+	if ( img && img->hasBloomColor ) {
+		col[0] *= img->bloomColor[0];
+		col[1] *= img->bloomColor[1];
+		col[2] *= img->bloomColor[2];
+	}
+
+	maxC = MAX( col[0], MAX( col[1], col[2] ) );
+	if ( maxC < 0.08f || alpha < 0.08f ) {
+		return;
+	}
+
+	// Boost energy chroma so amber-orange Phasers, blue I-Mod & Borg lasers glow vibrantly
+	luma = col[0] * 0.299f + col[1] * 0.587f + col[2] * 0.114f;
+	col[0] = Com_Clamp( 0.0f, 1.0f, ( luma + ( col[0] - luma ) * 1.32f ) / maxC );
+	col[1] = Com_Clamp( 0.0f, 1.0f, ( luma + ( col[1] - luma ) * 1.32f ) / maxC );
+	col[2] = Com_Clamp( 0.0f, 1.0f, ( luma + ( col[2] - luma ) * 1.32f ) / maxC );
+
+	// Deduplicate stacked multi-layer beams (e.g., Phaser Alt-Fire emits 3-5 overlapping lines)
+	// so TBDR GPUs never suffer 4x MSAA fillrate explosion!
+	for ( j = 0; j < *numSheaths; j++ ) {
+		if ( DistanceSquared( sheaths[j].start, start ) < 18.0f * 18.0f &&
+			DistanceSquared( sheaths[j].end, end ) < 24.0f * 24.0f ) {
+			if ( w0 > sheaths[j].w0 ) sheaths[j].w0 = w0;
+			if ( w1 > sheaths[j].w1 ) sheaths[j].w1 = w1;
+			if ( alpha > sheaths[j].alpha ) {
+				sheaths[j].alpha = alpha;
+				VectorCopy( col, sheaths[j].color );
+			}
+			return;
+		}
+	}
+
+	if ( *numSheaths >= MAX_BEAM_SHEATHS ) {
+		return;
+	}
+
+	VectorCopy( start, sheaths[*numSheaths].start );
+	VectorCopy( end, sheaths[*numSheaths].end );
+	VectorCopy( col, sheaths[*numSheaths].color );
+	sheaths[*numSheaths].w0 = w0;
+	sheaths[*numSheaths].w1 = w1;
+	sheaths[*numSheaths].alpha = alpha;
+	( *numSheaths )++;
+}
+
+static void RB_RenderBeamGlow( beamCapHalo_t *caps, int *outNumCaps ) {
+	beamSheath_t sheaths[ MAX_BEAM_SHEATHS ];
+	int numSheaths = 0, numCaps = 0;
+	int i, drawn = 0;
+
+	*outNumCaps = 0;
+	VectorClear( rb_beamEdgeGlow );
+
+	if ( r_ohClassic && r_ohClassic->integer ) {
+		return;
+	}
+	if ( !r_beamGlow || !r_beamGlow->integer || !tr.beamGlowShader ) {
+		return;
+	}
+	if ( vk.renderPassIndex == RENDER_PASS_SCREENMAP || backEnd.isHyperspace ) {
+		return;
+	}
+	if ( backEnd.refdef.rdflags & RDF_NOWORLDMODEL ) {
+		return;
+	}
+	if ( backEnd.refdef.num_entities <= 0 && backEnd.refdef.numPolys <= 0 ) {
+		return;
+	}
+
+	// 1. Holomatch MP & engine entity beams (RT_LINE, RT_LINE2, RT_BEAM, RT_ELECTRICITY, RT_LIGHTNING)
+	for ( i = 0; i < backEnd.refdef.num_entities; i++ ) {
+		const refEntity_t *e = &backEnd.refdef.entities[i].e;
+		const image_t *img = NULL;
+		qboolean forceEmissive = qfalse;
+		float w0 = 2.0f, w1 = 2.0f, alpha;
+		vec3_t rawCol;
+
+		switch ( e->reType ) {
+#ifdef ELITEFORCE
+		case RT_LINE:
+			w0 = w1 = e->data.line.width;
+			break;
+		case RT_LINE2:
+			w0 = e->data.line.width;
+			w1 = e->data.line.width2;
+			break;
+		case RT_ELECTRICITY:
+			w0 = w1 = e->data.electricity.width;
+			break;
+#endif
+		case RT_BEAM:
+			w0 = w1 = 2.2f;
+			forceEmissive = qtrue;
+			break;
+		case RT_LIGHTNING:
+			w0 = w1 = 5.0f;
+			forceEmissive = qtrue;
+			break;
+		default:
+			continue;
+		}
+
+		if ( !RB_AnalyzeBeamShader( e->customShader, forceEmissive, &img ) ) {
+			continue;
+		}
+
+		if ( e->reType == RT_BEAM && !e->customShader ) {
+			rawCol[0] = 1.0f; rawCol[1] = 0.16f; rawCol[2] = 0.10f;
+			alpha = 0.85f;
+		} else if ( e->shaderRGBA[0] == 0 && e->shaderRGBA[1] == 0 && e->shaderRGBA[2] == 0 ) {
+			rawCol[0] = 1.0f; rawCol[1] = 1.0f; rawCol[2] = 1.0f;
+			alpha = ( e->shaderRGBA[3] > 0 ) ? ( e->shaderRGBA[3] * ( 1.0f / 255.0f ) ) : 1.0f;
+		} else {
+			rawCol[0] = e->shaderRGBA[0] * ( 1.0f / 255.0f );
+			rawCol[1] = e->shaderRGBA[1] * ( 1.0f / 255.0f );
+			rawCol[2] = e->shaderRGBA[2] * ( 1.0f / 255.0f );
+			alpha = ( e->shaderRGBA[3] > 0 ) ? ( e->shaderRGBA[3] * ( 1.0f / 255.0f ) ) : 1.0f;
+		}
+
+		RB_QueueBeamSheath( sheaths, &numSheaths, e->origin, e->oldorigin, w0, w1, rawCol, alpha, img );
+	}
+
+	// 2. Singleplayer FXLine / FXLine2 beams submitted as elongated 4-vertex polys (Phasers, I-Mod, Compression, Borg beams)
+	for ( i = 0; i < backEnd.refdef.numPolys; i++ ) {
+		const srfPoly_t *poly = &backEnd.refdef.polys[i];
+		const image_t *img = NULL;
+		const polyVert_t *v;
+		float d01, d12, d23, d30, w0, w1, alpha;
+		vec3_t start, end, rawCol;
+
+		if ( poly->numVerts != 4 || !poly->verts || !poly->hShader ) {
+			continue;
+		}
+		if ( !RB_AnalyzeBeamShader( poly->hShader, qfalse, &img ) ) {
+			continue;
+		}
+
+		v = poly->verts;
+		d01 = Distance( v[0].xyz, v[1].xyz );
+		d12 = Distance( v[1].xyz, v[2].xyz );
+		d23 = Distance( v[2].xyz, v[3].xyz );
+		d30 = Distance( v[3].xyz, v[0].xyz );
+
+		if ( d12 > MAX( d01, d23 ) * 2.5f && d12 >= 22.0f ) {
+			VectorAdd( v[0].xyz, v[1].xyz, start ); VectorScale( start, 0.5f, start );
+			VectorAdd( v[2].xyz, v[3].xyz, end );   VectorScale( end, 0.5f, end );
+			w0 = d01;
+			w1 = d23;
+		} else if ( d01 > MAX( d12, d30 ) * 2.5f && d01 >= 22.0f ) {
+			VectorAdd( v[0].xyz, v[3].xyz, start ); VectorScale( start, 0.5f, start );
+			VectorAdd( v[1].xyz, v[2].xyz, end );   VectorScale( end, 0.5f, end );
+			w0 = d30;
+			w1 = d12;
+		} else {
+			continue; // square sprite / spark / impact quad, not a beam
+		}
+
+		rawCol[0] = v[0].modulate[0] * ( 1.0f / 255.0f );
+		rawCol[1] = v[0].modulate[1] * ( 1.0f / 255.0f );
+		rawCol[2] = v[0].modulate[2] * ( 1.0f / 255.0f );
+		alpha     = ( v[0].modulate[3] > 0 ) ? ( v[0].modulate[3] * ( 1.0f / 255.0f ) ) : 1.0f;
+
+		RB_QueueBeamSheath( sheaths, &numSheaths, start, end, w0, w1, rawCol, alpha, img );
+	}
+
+	if ( numSheaths <= 0 ) {
+		return;
+	}
+
+	for ( i = 0; i < numSheaths; i++ ) {
+		const beamSheath_t *bs = &sheaths[i];
+		vec3_t dir, mid, toCam, side;
+		float distMid, distStart, distEnd, w0, w1, sw0, sw1, maxSw0, maxSw1, scale;
+		int r, g, b, ndx;
+		color4ub_t c;
+
+		VectorSubtract( bs->end, bs->start, dir );
+		VectorAdd( bs->start, bs->end, mid );
+		VectorScale( mid, 0.5f, mid );
+		VectorSubtract( backEnd.viewParms.or.origin, mid, toCam );
+		distMid = VectorLength( toCam );
+		if ( distMid > 2400.0f ) {
+			continue;
+		}
+
+		CrossProduct( toCam, dir, side );
+		if ( VectorNormalize( side ) < 0.001f ) {
+			continue;
+		}
+
+		// Perspective-clamp sheath width by distance from camera so firing right in front of
+		// the eye produces a sleek glowing beam instead of giant 1080p 4x MSAA fullscreen overdraw!
+		distStart = Distance( backEnd.viewParms.or.origin, bs->start );
+		distEnd   = Distance( backEnd.viewParms.or.origin, bs->end );
+		w0 = ( bs->w0 < 0.5f ) ? 1.5f : bs->w0;
+		w1 = ( bs->w1 < 0.5f ) ? w0   : bs->w1;
+		sw0 = Com_Clamp( 4.0f, 22.0f, w0 * 2.8f + 2.5f );
+		sw1 = Com_Clamp( 5.0f, 26.0f, w1 * 3.0f + 3.0f );
+		maxSw0 = MAX( 2.8f, distStart * 0.14f );
+		maxSw1 = MAX( 3.5f, distEnd   * 0.16f );
+		if ( sw0 > maxSw0 ) sw0 = maxSw0;
+		if ( sw1 > maxSw1 ) sw1 = maxSw1;
+
+		// Feed player's own nearby weapon beam directly into the 1-quad peripheral screen-edge glow
+		// (zero 3D dlight cost!)
+		if ( distStart < 48.0f ) {
+			float ew = ( 1.0f - distStart * ( 1.0f / 48.0f ) ) * 0.14f * bs->alpha;
+			rb_beamEdgeGlow[0] += bs->color[0] * ew;
+			rb_beamEdgeGlow[1] += bs->color[1] * ew;
+			rb_beamEdgeGlow[2] += bs->color[2] * ew;
+		}
+
+		scale = 0.62f * Com_Clamp( 0.25f, 1.0f, bs->alpha );
+		r = (int)( bs->color[0] * scale * 255.0f );
+		g = (int)( bs->color[1] * scale * 255.0f );
+		b = (int)( bs->color[2] * scale * 255.0f );
+		if ( r > 185 ) r = 185;
+		if ( g > 185 ) g = 185;
+		if ( b > 185 ) b = 185;
+		if ( r + g + b < 8 ) {
+			continue;
+		}
+
+		if ( !drawn ) {
+			RB_BeginSurface( tr.beamGlowShader, 0 );
+			drawn = 1;
+		}
+
+		RB_CHECKOVERFLOW( 4, 6 );
+#ifdef USE_VBO
+		tess.surfType = SF_TRIANGLES;
+#endif
+
+		c.rgba[0] = (byte)r;
+		c.rgba[1] = (byte)g;
+		c.rgba[2] = (byte)b;
+		c.rgba[3] = 255;
+
+		ndx = tess.numVertexes;
+		tess.xyz[ndx + 0][0] = bs->start[0] - side[0] * sw0;
+		tess.xyz[ndx + 0][1] = bs->start[1] - side[1] * sw0;
+		tess.xyz[ndx + 0][2] = bs->start[2] - side[2] * sw0;
+
+		tess.xyz[ndx + 1][0] = bs->start[0] + side[0] * sw0;
+		tess.xyz[ndx + 1][1] = bs->start[1] + side[1] * sw0;
+		tess.xyz[ndx + 1][2] = bs->start[2] + side[2] * sw0;
+
+		tess.xyz[ndx + 2][0] = bs->end[0] + side[0] * sw1;
+		tess.xyz[ndx + 2][1] = bs->end[1] + side[1] * sw1;
+		tess.xyz[ndx + 2][2] = bs->end[2] + side[2] * sw1;
+
+		tess.xyz[ndx + 3][0] = bs->end[0] - side[0] * sw1;
+		tess.xyz[ndx + 3][1] = bs->end[1] - side[1] * sw1;
+		tess.xyz[ndx + 3][2] = bs->end[2] - side[2] * sw1;
+
+		tess.texCoords[0][ndx + 0][0] = 0.0f; tess.texCoords[0][ndx + 0][1] = 0.0f;
+		tess.texCoords[0][ndx + 1][0] = 1.0f; tess.texCoords[0][ndx + 1][1] = 0.0f;
+		tess.texCoords[0][ndx + 2][0] = 1.0f; tess.texCoords[0][ndx + 2][1] = 1.0f;
+		tess.texCoords[0][ndx + 3][0] = 0.0f; tess.texCoords[0][ndx + 3][1] = 1.0f;
+
+		tess.vertexColors[ndx + 0] = c;
+		tess.vertexColors[ndx + 1] = c;
+		tess.vertexColors[ndx + 2] = c;
+		tess.vertexColors[ndx + 3] = c;
+
+		tess.indexes[tess.numIndexes + 0] = ndx + 0;
+		tess.indexes[tess.numIndexes + 1] = ndx + 1;
+		tess.indexes[tess.numIndexes + 2] = ndx + 2;
+		tess.indexes[tess.numIndexes + 3] = ndx + 0;
+		tess.indexes[tess.numIndexes + 4] = ndx + 2;
+		tess.indexes[tess.numIndexes + 5] = ndx + 3;
+
+		tess.numVertexes += 4;
+		tess.numIndexes += 6;
+
+		// Queue compact deduplicated muzzle & impact bloom halos (distance-clamped to avoid overdraw)
+		RB_AddBeamCapHalo( caps, &numCaps, bs->start, bs->color, MIN( maxSw0 * 1.4f, Com_Clamp( 5.0f, 13.0f, w0 * 2.2f + 4.0f ) ), 0.54f * bs->alpha );
+		RB_AddBeamCapHalo( caps, &numCaps, bs->end,   bs->color, MIN( maxSw1 * 1.6f, Com_Clamp( 10.0f, 24.0f, w1 * 3.2f + 8.0f ) ), 0.76f * bs->alpha );
+	}
+
+	if ( drawn ) {
+		RB_EndSurface();
+	}
+
+	// Pass deduplicated muzzle/impact halos to the unified *bloomHalo batch draw
+	*outNumCaps = numCaps;
+}
+
+
+/*
+==================
+RB_AppendLightMotes
+
+Appends subtle floating atmospheric dust & energy motes directly into the active
+*bloomHalo batch surface (zero extra draw call or MVP update).
+==================
+*/
+static void RB_AppendLightMotes( int *drawn ) {
+	const byte *pvs;
+	const worldBloomHalo_t *halos;
+	int numHalos, i, m, emitted = 0;
+	float t;
+
+	if ( !r_lightMotes || !r_lightMotes->integer ) {
+		return;
+	}
+	if ( !tr.world || !tr.world->bloomHalos || tr.world->numBloomHalos <= 0 ) {
+		return;
+	}
+
+	pvs = ( tr.world->vis && tr.viewCluster >= 0 )
+		? ( tr.world->vis + tr.viewCluster * tr.world->clusterBytes ) : NULL;
+	halos = tr.world->bloomHalos;
+	numHalos = tr.world->numBloomHalos;
+	t = backEnd.refdef.floatTime;
+
+	for ( i = 0; i < numHalos && emitted < 96; i++ ) {
+		const worldBloomHalo_t *h = &halos[i];
+		vec3_t mid, toCam, tang1, tang2;
+		float dist, distFade;
+
+		if ( h->shaftLength < 36.0f ) {
+			continue;
+		}
+		if ( pvs && h->cluster >= 0 && !( pvs[ h->cluster >> 3 ] & ( 1 << ( h->cluster & 7 ) ) ) ) {
+			continue;
+		}
+
+		VectorMA( h->origin, h->shaftLength * 0.5f, h->normal, mid );
+		VectorSubtract( backEnd.viewParms.or.origin, mid, toCam );
+		dist = VectorLength( toCam );
+		if ( dist < 24.0f || dist > 520.0f ) {
+			continue;
+		}
+		if ( -DotProduct( toCam, backEnd.viewParms.or.axis[0] ) / dist < 0.20f ) {
+			continue;
+		}
+
+		distFade = ( dist > 300.0f ) ? ( ( 520.0f - dist ) * ( 1.0f / 220.0f ) ) : 1.0f;
+		PerpendicularVector( tang1, h->normal );
+		CrossProduct( h->normal, tang1, tang2 );
+
+		for ( m = 0; m < 6 && emitted < 96; m++ ) {
+			unsigned int seed = (unsigned int)( i * 73856093u ^ m * 19349663u ^ 0x5bd1e995u );
+			float h0 = ( ( seed & 0xFFu ) * ( 1.0f / 255.0f ) );
+			float h1 = ( ( ( seed >> 8 ) & 0xFFu ) * ( 1.0f / 255.0f ) );
+			float h2 = ( ( ( seed >> 16 ) & 0xFFu ) * ( 1.0f / 255.0f ) );
+			float h3 = ( ( ( seed >> 24 ) & 0xFFu ) * ( 1.0f / 255.0f ) );
+			float speed = 0.055f + h0 * 0.055f;
+			float frac = fmodf( h1 + t * speed, 1.0f );
+			float phase = h2 * 6.2831853f;
+			float angle = phase + t * ( 0.25f + h3 * 0.20f );
+			float coneRad = h->radius * ( 0.35f + 0.65f * frac ) * ( 0.25f + 0.75f * h3 );
+			float lifeFade = sinf( frac * (float)M_PI );
+			float twinkle = 0.50f + 0.50f * sinf( t * 2.2f + phase * 1.9f );
+			float alpha = 0.34f * h->intensity * distFade * lifeFade * twinkle;
+			float mSize = 1.5f + h0 * 1.4f;
+			vec3_t pos, left, up;
+			color4ub_t c;
+			int r, g, b;
+
+			r = (int)( h->color[0] * alpha * 255.0f );
+			g = (int)( h->color[1] * alpha * 255.0f );
+			b = (int)( h->color[2] * alpha * 255.0f );
+			if ( r > 96 ) r = 96;
+			if ( g > 96 ) g = 96;
+			if ( b > 96 ) b = 96;
+			if ( r + g + b < 4 ) {
+				continue;
+			}
+
+			if ( !*drawn ) {
+				RB_BeginSurface( tr.bloomHaloShader, 0 );
+				*drawn = 1;
+			}
+
+			VectorMA( h->origin, frac * h->shaftLength, h->normal, pos );
+			VectorMA( pos, cosf( angle ) * coneRad, tang1, pos );
+			VectorMA( pos, sinf( angle ) * coneRad, tang2, pos );
+
+			VectorScale( backEnd.viewParms.or.axis[1], mSize, left );
+			VectorScale( backEnd.viewParms.or.axis[2], mSize, up );
+
+			c.rgba[0] = (byte)r;
+			c.rgba[1] = (byte)g;
+			c.rgba[2] = (byte)b;
+			c.rgba[3] = 255;
+
+			RB_AddQuadStamp( pos, left, up, c );
+			emitted++;
+		}
 	}
 }
 
@@ -744,26 +1270,19 @@ static void RB_RenderLightShafts( void ) {
 		return;
 	}
 
-	backEnd.currentEntity = &tr.worldEntity;
-	backEnd.or = backEnd.viewParms.world;
-	tess.depthRange = DEPTH_RANGE_NORMAL;
-
-	Com_Memcpy( vk_world.modelview_transform, backEnd.viewParms.world.modelMatrix, sizeof( vk_world.modelview_transform ) );
-	vk_update_mvp( NULL );
-
 	pvs = ( tr.world->vis && tr.viewCluster >= 0 )
 		? ( tr.world->vis + tr.viewCluster * tr.world->clusterBytes ) : NULL;
 	halos = tr.world->bloomHalos;
 	numHalos = tr.world->numBloomHalos;
 
-	for ( i = 0; i < numHalos; i++ ) {
+	for ( i = 0; i < numHalos && drawn < 12; i++ ) {
 		const worldBloomHalo_t *h = &halos[i];
 		vec3_t mid, toCam, side, p0, p1;
 		float dist, invDist, fwdDot, axisDot, angleFade, distFade, scale, w0, w1;
 		int r, g, b, ndx;
 		color4ub_t c;
 
-		if ( h->shaftLength < 30.0f ) {
+		if ( h->shaftLength < 34.0f ) {
 			continue;
 		}
 		if ( pvs && h->cluster >= 0 && !( pvs[ h->cluster >> 3 ] & ( 1 << ( h->cluster & 7 ) ) ) ) {
@@ -773,13 +1292,13 @@ static void RB_RenderLightShafts( void ) {
 		VectorMA( h->origin, h->shaftLength * 0.5f, h->normal, mid );
 		VectorSubtract( backEnd.viewParms.or.origin, mid, toCam );
 		dist = VectorLength( toCam );
-		if ( dist < 28.0f || dist > 1150.0f ) {
+		if ( dist < 44.0f || dist > 780.0f ) {
 			continue;
 		}
 		invDist = 1.0f / dist;
 
 		fwdDot = -DotProduct( toCam, backEnd.viewParms.or.axis[0] ) * invDist;
-		if ( fwdDot < 0.05f ) {
+		if ( fwdDot < 0.15f ) {
 			continue;
 		}
 
@@ -790,32 +1309,32 @@ static void RB_RenderLightShafts( void ) {
 
 		axisDot = fabsf( DotProduct( h->normal, toCam ) * invDist );
 		angleFade = sqrtf( MAX( 0.0f, 1.0f - axisDot * axisDot ) );
-		if ( angleFade < 0.12f ) {
+		if ( angleFade < 0.16f ) {
 			continue;
 		}
 
 		distFade = 1.0f;
-		if ( dist < 85.0f ) {
-			distFade = ( dist - 28.0f ) * ( 1.0f / 57.0f );
-		} else if ( dist > 650.0f ) {
-			distFade = ( 1150.0f - dist ) * ( 1.0f / 500.0f );
+		if ( dist < 96.0f ) {
+			distFade = ( dist - 44.0f ) * ( 1.0f / 52.0f );
+		} else if ( dist > 480.0f ) {
+			distFade = ( 780.0f - dist ) * ( 1.0f / 300.0f );
 		}
 
-		scale = 0.25f * shaftIntensity * h->intensity * angleFade * distFade;
+		scale = 0.24f * shaftIntensity * h->intensity * angleFade * distFade;
 		r = (int)( h->color[0] * scale * 255.0f );
 		g = (int)( h->color[1] * scale * 255.0f );
 		b = (int)( h->color[2] * scale * 255.0f );
-		if ( r > 82 ) r = 82;
-		if ( g > 82 ) g = 82;
-		if ( b > 82 ) b = 82;
+		if ( r > 76 ) r = 76;
+		if ( g > 76 ) g = 76;
+		if ( b > 76 ) b = 76;
 		if ( r + g + b < 4 ) {
 			continue;
 		}
 
 		if ( !drawn ) {
 			RB_BeginSurface( tr.lightShaftShader, 0 );
-			drawn = 1;
 		}
+		drawn++;
 
 		RB_CHECKOVERFLOW( 4, 6 );
 #ifdef USE_VBO
@@ -824,8 +1343,8 @@ static void RB_RenderLightShafts( void ) {
 
 		VectorCopy( h->origin, p0 );
 		VectorMA( h->origin, h->shaftLength, h->normal, p1 );
-		w0 = h->radius * 0.44f;
-		w1 = h->radius * 1.15f;
+		w0 = h->radius * 0.36f;
+		w1 = h->radius * 0.78f;
 
 		c.rgba[0] = (byte)r;
 		c.rgba[1] = (byte)g;
@@ -1083,8 +1602,8 @@ separation in long Voyager corridors and cavernous Borg chambers.
 ==================
 */
 void RB_RenderAtmosphere( void ) {
-	static const float sliceDist[6]  = { 340.0f, 520.0f, 740.0f, 1020.0f, 1360.0f, 1780.0f };
-	static const float sliceAlpha[6] = { 0.016f, 0.018f, 0.020f, 0.022f,  0.024f,  0.026f  };
+	static const float sliceDist[2]  = { 620.0f, 1250.0f };
+	static const float sliceAlpha[2] = { 0.036f, 0.044f  };
 	static vec3_t smoothCol = { 0.14f, 0.17f, 0.21f };
 	static qboolean colInited = qfalse;
 	vec3_t amb, dir, ldir, targetCol, camPos;
@@ -1144,7 +1663,7 @@ void RB_RenderAtmosphere( void ) {
 	Com_Memcpy( vk_world.modelview_transform, backEnd.viewParms.world.modelMatrix, sizeof( vk_world.modelview_transform ) );
 	vk_update_mvp( NULL );
 
-	for ( i = 0; i < 6; i++ ) {
+	for ( i = 0; i < 2; i++ ) {
 		vec3_t center, left, up;
 		color4ub_t c;
 		float d = sliceDist[i];
@@ -1189,10 +1708,24 @@ void RB_RenderFlares( void ) {
 	flare_t		**prev;
 	qboolean	draw;
 	float		*m;
+	beamCapHalo_t beamCaps[ MAX_BEAM_CAP_HALOS ];
+	int			numBeamCaps = 0;
 
-	// Render batched hardware Z-tested zero-FBO Fake-Bloom, dynamic light halos & volumetric light shafts
-	RB_RenderBloomHalos();
-	RB_RenderLightShafts();
+	// Single shared world-space perspective MVP setup for all zero-FBO Direct-FX batched passes
+	if ( !( r_ohClassic && r_ohClassic->integer ) &&
+		vk.renderPassIndex != RENDER_PASS_SCREENMAP && !backEnd.isHyperspace ) {
+		backEnd.currentEntity = &tr.worldEntity;
+		backEnd.or = backEnd.viewParms.world;
+		tess.depthRange = DEPTH_RANGE_NORMAL;
+		Com_Memcpy( vk_world.modelview_transform, backEnd.viewParms.world.modelMatrix, sizeof( vk_world.modelview_transform ) );
+		vk_update_mvp( NULL );
+
+		RB_RenderBeamGlow( beamCaps, &numBeamCaps );
+		RB_RenderLightShafts();
+		RB_RenderBloomHalos( beamCaps, numBeamCaps );
+	} else {
+		VectorClear( rb_beamEdgeGlow );
+	}
 
 	if ( !r_flares->integer ) {
 		return;
@@ -1340,6 +1873,10 @@ void RB_RenderDirectVignette( void ) {
 				targetGlow[2] += l->color[2] * w;
 			}
 		}
+		// Include zero-dlight-cost player weapon beam glow (e.g., firing Phaser)
+		targetGlow[0] += rb_beamEdgeGlow[0];
+		targetGlow[1] += rb_beamEdgeGlow[1];
+		targetGlow[2] += rb_beamEdgeGlow[2];
 		targetGlow[0] = Com_Clamp( 0.0f, 0.26f, targetGlow[0] );
 		targetGlow[1] = Com_Clamp( 0.0f, 0.26f, targetGlow[1] );
 		targetGlow[2] = Com_Clamp( 0.0f, 0.26f, targetGlow[2] );

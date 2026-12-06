@@ -439,7 +439,8 @@ static void TourScoreboard_MenuBlinkies( void )
 			{
 				success++;
 			}
-			else if (ent->client->sess.mission_objectives[i].status == OBJECTIVE_STAT_FAILED)
+			else if (ent->client->sess.mission_objectives[i].status == OBJECTIVE_STAT_FAILED ||
+					 ent->client->sess.mission_objectives[i].status == OBJECTIVE_STAT_KILLED)
 			{
 				failed++;
 			}
@@ -768,7 +769,8 @@ static void Scoreboard_MenuBlinkies( void )
 			{
 				success++;
 			}
-			else if (ent->client->sess.mission_objectives[i].status == OBJECTIVE_STAT_FAILED)
+			else if (ent->client->sess.mission_objectives[i].status == OBJECTIVE_STAT_FAILED ||
+					 ent->client->sess.mission_objectives[i].status == OBJECTIVE_STAT_KILLED)
 			{
 				failed++;
 			}

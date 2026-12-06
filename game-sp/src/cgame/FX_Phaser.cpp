@@ -23,6 +23,14 @@ void FX_PhaserFire( vec3_t start, vec3_t end, vec3_t normal, qboolean spark, qbo
 	else
 		FX_AddLine( start, end, 20.0f, scale, 0.0f, 1.0f, 1.0f, 1, cgs.media.phaserFireShader, FXF_ADJUST_ST );
 
+	// Single compact localized per-pixel impact light (avoids 300% screen 4x MSAA dlight overdraw on Pi 5;
+	// beam aura, muzzle flare & peripheral edge glow are handled zero-cost by RB_RenderBeamGlow)
+	{
+		vec3_t lightOrg;
+		VectorMA( end, 8.0f, normal, lightOrg );
+		cgi_R_AddLightToScene( lightOrg, weak ? 56.0f : 88.0f, 1.0f, 0.62f, 0.20f );
+	}
+
 	// Per frame impact mark
 	FX_AddQuad( end, normal, NULL, NULL, random() * 1.5f + 1.75f, 0.0f, 0.5f, 0.5f, 0.0f, 0, 0, 1, cgs.media.sparkShader );
 	FX_AddQuad( end, normal, NULL, NULL, random() * 1.5 + 1.7f, 0.0f, 1.0f, 1.0f, random()*360.0f, 0, 0, 1, cgs.media.yellowParticleShader );
@@ -119,6 +127,13 @@ void FX_PhaserAltFire( vec3_t start, vec3_t end, vec3_t normal, qboolean spark, 
 	}
 
 	FX_AddLine( start, end, 1.0f, scale * 0.4f, 0.0f, 0.6f, 0.6f, 1, cgs.media.whiteLaserShader );
+
+	// Single compact heavy impact light for Phaser alt-fire (localized to hit point for high Pi 5 FPS)
+	{
+		vec3_t lightOrg;
+		VectorMA( end, 10.0f, normal, lightOrg );
+		cgi_R_AddLightToScene( lightOrg, 115.0f, 1.0f, 0.50f, 0.14f );
+	}
 
 	// Per frame impact mark
 	FX_AddQuad( end, normal, NULL, NULL, random() * 3.0 + scale2 * 2.5f, 0.0f, 1.0f, 1.0f, random() * 360.0f, 2, 0, 1, cgs.media.sunnyFlareShader );

@@ -43,6 +43,7 @@ static menulist_s		s_oh_lodbias_list;
 static menulist_s		s_oh_fov_list;
 static menulist_s		s_oh_autotune_list;
 static menulist_s		s_oh_hrtf_list;
+static menulist_s		s_oh_restored_list;
 
 #define ID_OH_MSAA			201
 #define ID_OH_HDTEX			202
@@ -62,6 +63,7 @@ static menulist_s		s_oh_hrtf_list;
 #define ID_OH_APPLY			216
 #define ID_OH_TAB_GFX		217
 #define ID_OH_TAB_SYS		218
+#define ID_OH_RESTORED		219
 
 typedef struct
 {
@@ -80,6 +82,7 @@ typedef struct
 	int	fov;
 	int	autotune;
 	int	hrtf;
+	int	restored;
 } ohValues_t;
 
 static ohValues_t	s_oh_initial;
@@ -130,6 +133,9 @@ static const char *s_oh_auto_de[]     = { "MANUELL", "AUTO (PI / SBC)", 0 };
 
 static const char *s_oh_hrtf_en[]     = { "AUTO", "OFF (STEREO)", "ON (3D AUDIO)", 0 };
 static const char *s_oh_hrtf_de[]     = { "AUTO", "AUS (STEREO)", "AN (3D-AUDIO)", 0 };
+
+static const char *s_oh_restored_en[] = { "OFF (RETAIL)", "ON (RESTORED)", 0 };
+static const char *s_oh_restored_de[] = { "AUS (ORIGINAL)", "AN (REAKTIVIERT)", 0 };
 
 static void OpenHazard_RebuildMenu( qboolean reloadCvars );
 
@@ -240,6 +246,11 @@ void UI_OpenHazard_InitLabels( void )
 	menu_button_text[MBT_OH_HRTF][1] = OH_Str( de,
 		"BINAURALER 3D-RAUMKLANG FUER KOPFHOERER (AUTO / AUS / AN)",
 		"OPENAL SOFT BINAURAL 3D HEADPHONE SPATIALIZATION (AUTO / OFF / ON)" );
+
+	menu_button_text[MBT_OH_RESTORED][0] = OH_Str( de, "GESTR. INHALTE", "RESTORED CONTENT" );
+	menu_button_text[MBT_OH_RESTORED][1] = OH_Str( de,
+		"REAKTIVIERT GESTRICHENE STORY-, BOSS-, HOLODECK- & BIBLIOTHEKS-INHALTE",
+		"RESTORES CUT SP STORY, BOSS FIGHT, HOLODECK & LIBRARY CONTENT" );
 }
 
 static void OpenHazard_ReadCvars( ohValues_t *v )
@@ -262,6 +273,7 @@ static void OpenHazard_ReadCvars( ohValues_t *v )
 	int   fov      = (int)ui.Cvar_VariableValue( "cg_fovAspectAdjust" );
 	int   autotune = (int)ui.Cvar_VariableValue( "r_gpuAutoTune" );
 	int   hrtf     = (int)ui.Cvar_VariableValue( "s_alHrtf" );
+	int   restored = (int)ui.Cvar_VariableValue( "g_restoreCutContent" );
 
 	if ( msaa >= 8 )          v->msaa = 3;
 	else if ( msaa >= 4 )     v->msaa = 2;
@@ -311,6 +323,8 @@ static void OpenHazard_ReadCvars( ohValues_t *v )
 	if ( hrtf > 0 )           v->hrtf = 2;
 	else if ( hrtf == 0 )     v->hrtf = 1;
 	else                      v->hrtf = 0;
+
+	v->restored = restored ? 1 : 0;
 }
 
 static void OpenHazard_SyncControlsFromCurrent( void )
@@ -330,6 +344,7 @@ static void OpenHazard_SyncControlsFromCurrent( void )
 	s_oh_fov_list.curvalue      = s_oh_current.fov;
 	s_oh_autotune_list.curvalue = s_oh_current.autotune;
 	s_oh_hrtf_list.curvalue     = s_oh_current.hrtf;
+	s_oh_restored_list.curvalue = s_oh_current.restored;
 }
 
 static void OpenHazard_UpdateApplyState( void )
@@ -392,6 +407,7 @@ static void OpenHazard_ControlCallback( void *ptr, int notification )
 		case ID_OH_FOV:       s_oh_current.fov       = s_oh_fov_list.curvalue;      break;
 		case ID_OH_AUTOTUNE:  s_oh_current.autotune  = s_oh_autotune_list.curvalue; break;
 		case ID_OH_HRTF:      s_oh_current.hrtf      = s_oh_hrtf_list.curvalue;     break;
+		case ID_OH_RESTORED:  s_oh_current.restored  = s_oh_restored_list.curvalue; break;
 	}
 
 	OpenHazard_SyncControlsFromCurrent();
@@ -489,6 +505,7 @@ static void OpenHazard_ApplyChanges( void *unused, int notification )
 	ui.Cvar_SetValue( "cg_fovAspectAdjust", (float)s_oh_current.fov );
 	ui.Cvar_SetValue( "r_gpuAutoTune", (float)s_oh_current.autotune );
 	ui.Cvar_SetValue( "s_alHrtf", (float)hrtfVals[ s_oh_current.hrtf ] );
+	ui.Cvar_SetValue( "g_restoreCutContent", (float)s_oh_current.restored );
 
 	s_oh_initial = s_oh_current;
 	OpenHazard_UpdateApplyState();
@@ -679,14 +696,15 @@ static void OpenHazard_RebuildMenu( qboolean reloadCvars )
 	}
 	else
 	{
-		y = 186;
-		inc = 30;
-		OpenHazard_InitSpin( &s_oh_present_list,  x, y, width, ID_OH_PRESENT,  MBT_OH_PRESENT,  de ? s_oh_present_de : s_oh_present_en ); y += inc;
-		OpenHazard_InitSpin( &s_oh_astc_list,     x, y, width, ID_OH_ASTC,     MBT_OH_ASTC,     de ? s_oh_astc_de    : s_oh_astc_en );    y += inc;
-		OpenHazard_InitSpin( &s_oh_lodbias_list,  x, y, width, ID_OH_LODBIAS,  MBT_OH_LODBIAS,  de ? s_oh_lod_de     : s_oh_lod_en );     y += inc;
-		OpenHazard_InitSpin( &s_oh_fov_list,      x, y, width, ID_OH_FOV,      MBT_OH_FOV,      de ? s_oh_fov_de     : s_oh_fov_en );     y += inc;
-		OpenHazard_InitSpin( &s_oh_autotune_list, x, y, width, ID_OH_AUTOTUNE, MBT_OH_AUTOTUNE, de ? s_oh_auto_de    : s_oh_auto_en );    y += inc;
-		OpenHazard_InitSpin( &s_oh_hrtf_list,     x, y, width, ID_OH_HRTF,     MBT_OH_HRTF,     de ? s_oh_hrtf_de    : s_oh_hrtf_en );
+		y = 178;
+		inc = 28;
+		OpenHazard_InitSpin( &s_oh_present_list,  x, y, width, ID_OH_PRESENT,  MBT_OH_PRESENT,  de ? s_oh_present_de  : s_oh_present_en );  y += inc;
+		OpenHazard_InitSpin( &s_oh_astc_list,     x, y, width, ID_OH_ASTC,     MBT_OH_ASTC,     de ? s_oh_astc_de     : s_oh_astc_en );     y += inc;
+		OpenHazard_InitSpin( &s_oh_lodbias_list,  x, y, width, ID_OH_LODBIAS,  MBT_OH_LODBIAS,  de ? s_oh_lod_de      : s_oh_lod_en );      y += inc;
+		OpenHazard_InitSpin( &s_oh_fov_list,      x, y, width, ID_OH_FOV,      MBT_OH_FOV,      de ? s_oh_fov_de      : s_oh_fov_en );      y += inc;
+		OpenHazard_InitSpin( &s_oh_autotune_list, x, y, width, ID_OH_AUTOTUNE, MBT_OH_AUTOTUNE, de ? s_oh_auto_de     : s_oh_auto_en );     y += inc;
+		OpenHazard_InitSpin( &s_oh_hrtf_list,     x, y, width, ID_OH_HRTF,     MBT_OH_HRTF,     de ? s_oh_hrtf_de     : s_oh_hrtf_en );     y += inc;
+		OpenHazard_InitSpin( &s_oh_restored_list, x, y, width, ID_OH_RESTORED, MBT_OH_RESTORED, de ? s_oh_restored_de : s_oh_restored_en );
 
 		Menu_AddItem( &s_oh_menu, (void *)&s_oh_present_list );
 		Menu_AddItem( &s_oh_menu, (void *)&s_oh_astc_list );
@@ -694,6 +712,7 @@ static void OpenHazard_RebuildMenu( qboolean reloadCvars )
 		Menu_AddItem( &s_oh_menu, (void *)&s_oh_fov_list );
 		Menu_AddItem( &s_oh_menu, (void *)&s_oh_autotune_list );
 		Menu_AddItem( &s_oh_menu, (void *)&s_oh_hrtf_list );
+		Menu_AddItem( &s_oh_menu, (void *)&s_oh_restored_list );
 	}
 
 	Menu_AddItem( &s_oh_menu, (void *)&s_oh_apply_action );

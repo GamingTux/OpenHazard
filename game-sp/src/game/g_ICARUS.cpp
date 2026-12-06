@@ -120,6 +120,9 @@ int ICARUS_RunScript( gentity_t *ent, const char *name )
 		}
 	}
 
+	extern void OH_Restored_OnScriptRun( const char *scriptName );
+	OH_Restored_OnScriptRun( name );
+
 	Q3_DebugPrint( WL_VERBOSE, "Script %s executed by %s %s\n", (char *) name, ent->classname, ent->targetname );
 
 	return true;

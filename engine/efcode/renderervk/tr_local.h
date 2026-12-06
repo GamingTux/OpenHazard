@@ -651,6 +651,8 @@ typedef struct shader_s {
 	double	clampTime;						// time this shader is clamped to - set to double for frameloss fix -EC-
 	double	timeOffset;						// current time offset for this shader - set to double for frameloss fix -EC-
 	float	surfaceLight;					// parsed q3map_surfacelight intensity (used for zero-FBO fake bloom)
+	byte	beamGlowMode;					// cached at FinishShader: 0=none, 1=emissive beam, 2=excluded (smoke/rope/spark/decal)
+	image_t	*beamGlowImg;					// cached primary stage texture for zero-FBO beam glow color extraction
 
 	struct shader_s *remappedShader;		// current shader this one is remapped too
 
@@ -1353,6 +1355,7 @@ typedef struct {
 	image_t					*dlightImage;	// inverse-quare highlight for projective adding
 	image_t					*flareImage;
 	image_t					*bloomHaloImage;	// procedural 2-lobe Gaussian glow for zero-FBO fake bloom
+	image_t					*beamGlowImage;		// procedural 2-lobe Gaussian energy beam aura sheath
 	image_t					*lightShaftImage;	// procedural volumetric light-shaft cone texture
 	image_t					*contactShadowImage;// procedural soft Gaussian radial contact shadow
 	image_t					*vignetteImage;		// procedural radial alpha edge vignette for zero-FBO Direct-FX
@@ -1369,6 +1372,7 @@ typedef struct {
 	shader_t				*flareShader;
 	shader_t				*bloomHaloShader;
 	shader_t				*dlightCoronaShader;
+	shader_t				*beamGlowShader;
 	shader_t				*lightShaftShader;
 	shader_t				*contactShadowShader;
 	shader_t				*atmosphereShader;
@@ -1528,8 +1532,10 @@ extern cvar_t	*r_entityLighting;
 extern cvar_t	*r_dlightFlares;
 extern cvar_t	*r_fakeBloom;
 extern cvar_t	*r_fakeBloomIntensity;
+extern cvar_t	*r_beamGlow;
 extern cvar_t	*r_lightShafts;
 extern cvar_t	*r_lightShaftsIntensity;
+extern cvar_t	*r_lightMotes;
 extern cvar_t	*r_contactShadows;
 extern cvar_t	*r_envSheen;
 extern cvar_t	*r_atmosphere;
@@ -1886,6 +1892,10 @@ void RB_RenderFlares( void );
 void RB_RenderContactShadows( void );
 void RB_RenderAtmosphere( void );
 void RB_RenderDirectVignette( void );
+#ifdef USE_VULKAN
+qboolean vk_set_dlight_scissor( const dlight_t *dl );
+void vk_reset_dlight_scissor( void );
+#endif
 
 /*
 ============================================================

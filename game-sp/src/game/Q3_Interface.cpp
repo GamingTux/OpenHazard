@@ -7599,7 +7599,10 @@ static int Q3_GetFloat( int entID, int type, const char *name, float *value )
 	case SET_OBJECTIVEFOSTER:
 		client = &level.clients[0];
 //		memset(&client->sess,0,sizeof(client->sess));
-		*value = client->sess.mission_objectives[OBJ_FOSTERLIVES].status;
+		{
+			extern int OH_Restored_GetFosterObjectiveStatus( int rawStatus );
+			*value = OH_Restored_GetFosterObjectiveStatus( client->sess.mission_objectives[OBJ_FOSTERLIVES].status );
+		}
 		break;
 
 	case SET_OBJECTIVEODELL:

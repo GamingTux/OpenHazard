@@ -2076,6 +2076,42 @@ static void R_CreateBuiltinImages( void ) {
 		tr.bloomHaloImage = R_CreateImage( "*bloomHalo", NULL, (byte *)halo, 64, 64, IMGFLAG_CLAMPTOEDGE | IMGFLAG_NOLIGHTSCALE );
 	}
 
+	// Procedural 64x16 2-lobe Gaussian energy beam aura sheath (zero-FBO bloom around Phasers, I-Mod, Borg lasers)
+	{
+		byte beam[16][64][4];
+		int bx, by;
+		for ( by = 0; by < 16; by++ ) {
+			float v = ( (float)by + 0.5f ) * ( 1.0f / 16.0f );
+			float tip = 1.0f;
+			if ( v < 0.08f ) {
+				float t = v * ( 1.0f / 0.08f );
+				tip = t * t * ( 3.0f - 2.0f * t );
+			} else if ( v > 0.92f ) {
+				float t = ( 1.0f - v ) * ( 1.0f / 0.08f );
+				tip = t * t * ( 3.0f - 2.0f * t );
+			}
+			for ( bx = 0; bx < 64; bx++ ) {
+				float dx = ( (float)bx + 0.5f ) * ( 2.0f / 64.0f ) - 1.0f;
+				float r2 = dx * dx;
+				float edge = 1.0f - r2;
+				float val = 0.0f;
+				int b;
+				if ( edge > 0.0f ) {
+					edge *= edge;
+					val = ( 0.38f * expf( -r2 * 11.0f ) + 0.62f * expf( -r2 * 2.5f ) ) * edge * tip;
+				}
+				b = (int)( val * 255.0f + 0.5f );
+				if ( b < 0 ) b = 0;
+				else if ( b > 255 ) b = 255;
+				beam[by][bx][0] = (byte)b;
+				beam[by][bx][1] = (byte)b;
+				beam[by][bx][2] = (byte)b;
+				beam[by][bx][3] = (byte)b;
+			}
+		}
+		tr.beamGlowImage = R_CreateImage( "*beamGlow", NULL, (byte *)beam, 64, 16, IMGFLAG_CLAMPTOEDGE | IMGFLAG_NOLIGHTSCALE );
+	}
+
 	// Procedural 64x64 radial alpha edge vignette for zero-FBO Direct-FX (exact match to direct_post.frag smoothstep(0.45, 1.55, r2))
 	{
 		byte vig[64][64][4];

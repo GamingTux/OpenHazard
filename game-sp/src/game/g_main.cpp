@@ -958,6 +958,9 @@ void G_RunFrame( int levelTime ) {
 		ClientEndFrame( ent );
 	}
 
+	extern void OH_Restored_RunFrame( void );
+	OH_Restored_RunFrame();
+
 	//DEBUG STUFF
 	NAV_ShowDebugInfo();
 	NPC_ShowDebugInfo();

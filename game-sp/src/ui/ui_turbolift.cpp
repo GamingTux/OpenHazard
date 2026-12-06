@@ -788,6 +788,12 @@ void M_Holodeck_Event (void* ptr, int notification)
 			if (*command)
 			{
 				UI_ForceMenuOff ();
+				if ( inHolodeck == qfalse &&
+				     !Q_strncmp( command, "map ", 4 ) &&
+				     ui.Cvar_VariableValue( "cg_virtualVoyager" ) == 1 )
+				{
+					ui.Cmd_ExecuteText( EXEC_APPEND, "save virtual\n" );
+				}
 				ui.Cmd_ExecuteText( EXEC_APPEND, va("%s\n",command));
 			}
 			break;
@@ -1032,6 +1038,14 @@ void HolodeckMenu_Init(void)
 	s_holodeck.maxMaps = MAX_MAPS;
 	holdDeck = &s_holodeck.map1;
 
+	int activeMaps = 0;
+	for ( i = 0; i < s_holodeck.maxMaps; i++ )
+	{
+		if ( mapDesc[i][0] )
+			activeMaps++;
+	}
+	const int splitIdx = ( activeMaps > 4 && activeMaps <= 10 ) ? 4 : ( ( s_holodeck.maxMaps - 1 ) / 2 );
+
 	for (i=0;i<s_holodeck.maxMaps;i++)
 	{
 		holdDeck->generic.type				= MTYPE_BITMAP;      
@@ -1057,10 +1071,10 @@ void HolodeckMenu_Init(void)
 		y += pad;
 
 		// Start the next column
-		if (i == ((s_holodeck.maxMaps-1)/2))
+		if (i == splitIdx)
 		{
 			x += width + 80; 
-			y = 80;
+			y = 72;
 		}
 	}
 
@@ -1388,8 +1402,43 @@ void UI_HolodeckMenu_Cache (void)
 	}
 
 	strncpy( HolodeckText, buffer, sizeof( HolodeckText ) - 1 );
+	HolodeckText[ sizeof( HolodeckText ) - 1 ] = '\0';
 	ui.FS_FreeFile( buffer );
 
+	// OpenHazard Restored Content: uncomment MAP5..MAP7 (Camelot, High Noon, Klingon Temple)
+	// and expose the 3 hidden bonus maps (Captain Proton 2, Borg Slayer, Voyager Brig).
+	if ( ui.Cvar_VariableValue( "g_restoreCutContent" ) != 0 )
+	{
+		static const char *restoredMaps[] = { "//MAP5", "//MAP6", "//MAP7" };
+		for ( int r = 0; r < 3; r++ )
+		{
+			char *pos = strstr( HolodeckText, restoredMaps[r] );
+			if ( pos )
+			{
+				pos[0] = ' ';
+				pos[1] = ' ';
+			}
+		}
+
+		char lang[32];
+		ui.Cvar_VariableStringBuffer( "g_language", lang, sizeof( lang ) );
+		const qboolean isGerman = ( Q_stricmp( lang, "DEUTSCH" ) == 0 || Q_stricmp( lang, "GERMAN" ) == 0 ) ? qtrue : qfalse;
+
+		const char *extraMaps = isGerman
+			? "\nMAP8 \"Paris - Captain Proton 2/Beta\" \"\" \"map _holodeck_proton2\" \"map _holodeck_proton2\"\n"
+			  "MAP9 \"Deck 15 - Borg Slayer\" \"\" \"map _holodeck_minigame\" \"map _holodeck_minigame\"\n"
+			  "MAP10 \"Voyager - Arrestzelle\" \"\" \"map _brig\" \"map _brig\"\n"
+			: "\nMAP8 \"Paris - Captain Proton 2/Beta\" \"\" \"map _holodeck_proton2\" \"map _holodeck_proton2\"\n"
+			  "MAP9 \"Deck 15 - Borg Slayer\" \"\" \"map _holodeck_minigame\" \"map _holodeck_minigame\"\n"
+			  "MAP10 \"Voyager - Brig\" \"\" \"map _brig\" \"map _brig\"\n";
+
+		size_t curLen = strlen( HolodeckText );
+		size_t addLen = strlen( extraMaps );
+		if ( curLen + addLen + 1 < sizeof( HolodeckText ) )
+		{
+			memcpy( HolodeckText + curLen, extraMaps, addLen + 1 );
+		}
+	}
 }
 
 /*
@@ -5083,8 +5132,11 @@ static void UI_ParseLibraryText()
 		}
 		else if (!Q_strncmp(token,"SUBTOPIC",8))
 		{
-			s_library.subTopic = atoi(&token[8]);
-			s_library.subTopic--;
+			s_library.subTopic = s_library.cntSubTopic[s_library.mainTopic];
+			if ( s_library.subTopic >= MAXSUBTOPIC )
+			{
+				s_library.subTopic = MAXSUBTOPIC - 1;
+			}
 
 			// Get main topic desc
 			token = COM_ParseExt( &buffer, qtrue );	
@@ -5291,7 +5343,34 @@ void UI_LibraryMenu_Cache (void)
 	}
 
 	strncpy( LibraryText, buffer, sizeof( LibraryText ) - 1 );
+	LibraryText[ sizeof( LibraryText ) - 1 ] = '\0';
 	ui.FS_FreeFile( buffer );
+
+	// OpenHazard Restored Content: restore commented-out "Forge Seed" / "Forge-Saat" library entry
+	// (text + rotating 3D model models/mapobjects/forge/seed.md3; leave missing frgseed.mp3 commented).
+	if ( s_library.menuType == MENUTYPE_LIBRARY &&
+	     ui.Cvar_VariableValue( "g_restoreCutContent" ) != 0 )
+	{
+		char *block = strstr( LibraryText, "//SUBTOPIC6" );
+		if ( block )
+		{
+			static const char *keys[] = {
+				"//SUBTOPIC6", "//SUBDESC", "//MODELX", "//MODELY",
+				"//MODELDISTANCE", "//MODEL", "//STARTTEXTY", "//TEXTWIDTH", "//TEXT"
+			};
+			char *cursor = block;
+			for ( int k = 0; k < (int)( sizeof( keys ) / sizeof( keys[0] ) ); k++ )
+			{
+				char *hit = strstr( cursor, keys[k] );
+				if ( hit && ( hit - block ) < 2048 )
+				{
+					hit[0] = ' ';
+					hit[1] = ' ';
+					cursor = hit + 2;
+				}
+			}
+		}
+	}
 
 	UI_ParseLibraryText();
 

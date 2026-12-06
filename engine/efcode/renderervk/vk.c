@@ -8321,8 +8321,7 @@ static void get_viewport(VkViewport *viewport, Vk_Depth_Range depth_range) {
 	}
 }
 
-static void get_scissor_rect(VkRect2D *r) {
-
+static void get_base_scissor_rect( VkRect2D *r ) {
 	if ( backEnd.viewParms.portalView != PV_NONE )
 	{
 		r->offset.x = backEnd.viewParms.scissorX;
@@ -8343,6 +8342,121 @@ static void get_scissor_rect(VkRect2D *r) {
 			r->extent.width = glConfig.vidWidth - r->offset.x;
 		if (r->offset.y + r->extent.height > glConfig.vidHeight)
 			r->extent.height = glConfig.vidHeight - r->offset.y;
+	}
+}
+
+static void get_scissor_rect(VkRect2D *r) {
+	if ( vk.dlight_scissor_active ) {
+		*r = vk.dlight_scissor_rect;
+		return;
+	}
+	get_base_scissor_rect( r );
+}
+
+qboolean vk_set_dlight_scissor( const dlight_t *dl ) {
+	VkRect2D base, r;
+	vec3_t d;
+	float rad, z, x, y, tanX, tanY;
+	float zMin, zMax, ndcMinX, ndcMaxX, ndcMinY, ndcMaxY;
+	int bx0, by0, bx1, by1, x0, y0, x1, y1;
+
+	get_base_scissor_rect( &base );
+	bx0 = base.offset.x;
+	by0 = base.offset.y;
+	bx1 = base.offset.x + (int)base.extent.width;
+	by1 = base.offset.y + (int)base.extent.height;
+
+	if ( !dl || dl->radius <= 0.0f || backEnd.viewParms.portalView != PV_NONE || backEnd.projection2D ||
+		bx1 <= bx0 || by1 <= by0 ) {
+		vk.dlight_scissor_active = qfalse;
+		if ( memcmp( &vk.cmd->scissor_rect, &base, sizeof( base ) ) != 0 ) {
+			qvkCmdSetScissor( vk.cmd->command_buffer, 0, 1, &base );
+			vk.cmd->scissor_rect = base;
+		}
+		return qtrue;
+	}
+
+	// 15% safety padding so light falloff edges are never clipped
+	rad = dl->radius * 1.15f;
+	VectorSubtract( dl->origin, backEnd.viewParms.or.origin, d );
+	z =  DotProduct( d, backEnd.viewParms.or.axis[0] );
+	x = -DotProduct( d, backEnd.viewParms.or.axis[1] );
+	y =  DotProduct( d, backEnd.viewParms.or.axis[2] );
+
+	// Completely behind the camera? Skip the entire dynamic light pass!
+	if ( z + rad <= 0.0f ) {
+		return qfalse;
+	}
+
+	// Sphere crosses near plane (camera inside or right next to light): use full viewport safely
+	if ( z - rad <= r_znear->value + 4.0f ) {
+		vk.dlight_scissor_active = qfalse;
+		if ( memcmp( &vk.cmd->scissor_rect, &base, sizeof( base ) ) != 0 ) {
+			qvkCmdSetScissor( vk.cmd->command_buffer, 0, 1, &base );
+			vk.cmd->scissor_rect = base;
+		}
+		return qtrue;
+	}
+
+	tanX = tanf( DEG2RAD( backEnd.viewParms.fovX * 0.5f ) );
+	tanY = tanf( DEG2RAD( backEnd.viewParms.fovY * 0.5f ) );
+	if ( tanX < 0.01f || tanY < 0.01f ) {
+		vk.dlight_scissor_active = qfalse;
+		return qtrue;
+	}
+
+	zMin = z - rad;
+	zMax = z + rad;
+
+	ndcMinX = ( x - rad ) / ( ( ( x - rad ) < 0.0f ? zMin : zMax ) * tanX );
+	ndcMaxX = ( x + rad ) / ( ( ( x + rad ) > 0.0f ? zMin : zMax ) * tanX );
+	ndcMinY = ( y - rad ) / ( ( ( y - rad ) < 0.0f ? zMin : zMax ) * tanY );
+	ndcMaxY = ( y + rad ) / ( ( ( y + rad ) > 0.0f ? zMin : zMax ) * tanY );
+
+	// Frustum cull completely off-screen dynamic lights
+	if ( ndcMaxX < -1.0f || ndcMinX > 1.0f || ndcMaxY < -1.0f || ndcMinY > 1.0f ) {
+		return qfalse;
+	}
+
+	x0 = bx0 + (int)floorf( ( 0.5f + 0.5f * ndcMinX ) * (float)( bx1 - bx0 ) ) - 4;
+	x1 = bx0 + (int)ceilf(  ( 0.5f + 0.5f * ndcMaxX ) * (float)( bx1 - bx0 ) ) + 4;
+	// Vulkan Y is top-down (proj[5] inverted): ndcMaxY maps to top (y0), ndcMinY maps to bottom (y1)
+	y0 = by0 + (int)floorf( ( 0.5f - 0.5f * ndcMaxY ) * (float)( by1 - by0 ) ) - 4;
+	y1 = by0 + (int)ceilf(  ( 0.5f - 0.5f * ndcMinY ) * (float)( by1 - by0 ) ) + 4;
+
+	if ( x0 < bx0 ) x0 = bx0;
+	if ( y0 < by0 ) y0 = by0;
+	if ( x1 > bx1 ) x1 = bx1;
+	if ( y1 > by1 ) y1 = by1;
+
+	if ( x1 <= x0 || y1 <= y0 ) {
+		return qfalse;
+	}
+
+	r.offset.x = x0;
+	r.offset.y = y0;
+	r.extent.width  = (uint32_t)( x1 - x0 );
+	r.extent.height = (uint32_t)( y1 - y0 );
+
+	vk.dlight_scissor_rect = r;
+	vk.dlight_scissor_active = qtrue;
+	if ( memcmp( &vk.cmd->scissor_rect, &r, sizeof( r ) ) != 0 ) {
+		qvkCmdSetScissor( vk.cmd->command_buffer, 0, 1, &r );
+		vk.cmd->scissor_rect = r;
+	}
+	return qtrue;
+}
+
+void vk_reset_dlight_scissor( void ) {
+	VkRect2D base;
+	if ( !vk.dlight_scissor_active ) {
+		return;
+	}
+	vk.dlight_scissor_active = qfalse;
+	get_base_scissor_rect( &base );
+	if ( memcmp( &vk.cmd->scissor_rect, &base, sizeof( base ) ) != 0 ) {
+		qvkCmdSetScissor( vk.cmd->command_buffer, 0, 1, &base );
+		vk.cmd->scissor_rect = base;
 	}
 }
 

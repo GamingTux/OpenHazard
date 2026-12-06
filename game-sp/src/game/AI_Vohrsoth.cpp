@@ -7,6 +7,7 @@
 
 extern void FX_GroundTendrilSpawner( vec3_t start, vec3_t end );
 extern void FX_ChestBeamSpawner( vec3_t origin, float height );
+extern void FX_Vohrsoth_ChestBeamRay( vec3_t start, vec3_t end );
 extern void FX_Vohrsoth_CreateGroundWarning( vec3_t origin );
 extern void CG_DrawEdge( vec3_t start, vec3_t end, int type );
 extern void PM_SetLegsAnimTimer( gentity_t *ent, int *legsAnimTimer, int time );
@@ -251,8 +252,12 @@ static void Vohrsoth_QuadLobber( void )
 
 	Vohrsoth_CreateLob( start, NPC->enemy->currentOrigin );
 
+	int delayIdx = NPCInfo->squadState;
 	NPCInfo->squadState++;
-	TIMER_Set( NPC, "lobDelay", lobAttackDelay[NPCInfo->squadState] );
+	if ( delayIdx >= 0 && delayIdx < 4 )
+	{
+		TIMER_Set( NPC, "lobDelay", lobAttackDelay[delayIdx] );
+	}
 }
 
 /*
@@ -263,6 +268,65 @@ Vohrsoth_ChestBeam
 
 static void Vohrsoth_ChestBeam( void )
 {
+	if ( !NPC->enemy || NPC->enemy->health <= 0 )
+		return;
+
+	if ( TIMER_Done( NPC, "chestTick" ) == qfalse )
+		return;
+
+	TIMER_Set( NPC, "chestTick", 100 );
+
+	vec3_t forward, chest, targetPos, dir, end;
+	AngleVectors( NPC->currentAngles, forward, NULL, NULL );
+	VectorMA( NPC->currentOrigin, 64.0f, forward, chest );
+	chest[2] += 68.0f;
+
+	// Phase 1: 1.5s visible charge-up telegraph so the player can take cover
+	if ( TIMER_Done( NPC, "chestCharge" ) == qfalse )
+	{
+		VectorCopy( NPC->enemy->currentOrigin, NPC->pos1 );
+		FX_ChestBeamSpawner( chest, 36.0f );
+		return;
+	}
+
+	// Phase 2: 3.5s sweeping chest energy beam
+	if ( TIMER_Done( NPC, "chestBeamEnd" ) )
+		return;
+
+	// Track enemy smoothly (damped sweep so player can strafe/dodge behind pillars)
+	VectorCopy( NPC->enemy->currentOrigin, targetPos );
+	targetPos[2] += 16.0f;
+	for ( int i = 0; i < 3; i++ )
+	{
+		NPC->pos1[i] = NPC->pos1[i] * 0.78f + targetPos[i] * 0.22f;
+	}
+
+	VectorSubtract( NPC->pos1, chest, dir );
+	if ( VectorNormalize( dir ) < 0.001f )
+	{
+		VectorCopy( forward, dir );
+	}
+	VectorMA( chest, 1600.0f, dir, end );
+
+	trace_t tr;
+	gi.trace( &tr, chest, NULL, NULL, end, NPC->s.number, MASK_SHOT );
+
+	FX_Vohrsoth_ChestBeamRay( chest, tr.endpos );
+
+	if ( tr.entityNum < ENTITYNUM_WORLD )
+	{
+		gentity_t *hitEnt = &g_entities[tr.entityNum];
+		if ( hitEnt && hitEnt->takedamage && hitEnt != NPC )
+		{
+			int dmg = 4 + ( g_spskill ? g_spskill->integer * 2 : 2 );
+			G_Damage( hitEnt, NPC, NPC, dir, tr.endpos, dmg, DAMAGE_NO_KNOCKBACK, MOD_PHASER );
+			if ( TIMER_Done( NPC, "chestHitSnd" ) )
+			{
+				G_SoundOnEnt( hitEnt, CHAN_AUTO, "sound/enemies/vorhsoth/beamhit.wav" );
+				TIMER_Set( NPC, "chestHitSnd", 350 );
+			}
+		}
+	}
 }
 
 /*
@@ -395,6 +459,15 @@ static void Vohrsoth_StartAttack( int attack )
 	case VLS_CHEST_BEAM:
 		animID	= BOTH_ATTACK2;
 		timeOfs = CHEST_BEAM_TIME;
+		TIMER_Set( NPC, "chestCharge", 1500 );
+		TIMER_Set( NPC, "chestBeamEnd", 5000 );
+		TIMER_Set( NPC, "chestTick", 0 );
+		TIMER_Set( NPC, "chestHitSnd", 0 );
+		if ( NPC->enemy )
+		{
+			VectorCopy( NPC->enemy->currentOrigin, NPC->pos1 );
+		}
+		G_SoundOnEnt( NPC, CHAN_WEAPON, "sound/enemies/vorhsoth/beamfire.wav" );
 		break;
 
 	case VLS_TENDRIL:
@@ -439,8 +512,10 @@ void NPC_BSVohrsoth_Attack( void )
 
 	//See if we're ready to attack again
 	if ( TIMER_Done( NPC, "attackDelay" ) )
-	{	
-		Vohrsoth_StartAttack( Q_irand( VLS_QUAD_LOBBER, VLS_ROCKET_BURST ) );
+	{
+		const int maxAttack = ( g_restoreCutContent && g_restoreCutContent->integer )
+		                    ? VLS_CHEST_BEAM : VLS_ROCKET_BURST;
+		Vohrsoth_StartAttack( Q_irand( VLS_QUAD_LOBBER, maxAttack ) );
 	}
 
 	//Decide which attack state we're in and update anything we need to

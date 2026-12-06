@@ -398,6 +398,12 @@ void misc_model_breakable_die( gentity_t *self, gentity_t *inflictor, gentity_t 
 {
 	vec3_t		dir, up;
 
+	extern qboolean OH_Restored_HandleBreakableDie( gentity_t *self, gentity_t *attacker );
+	if ( OH_Restored_HandleBreakableDie( self, attacker ) )
+	{
+		return;
+	}
+
 	//NOTE: Stop any scripts that are currently running (FLUSH)... ?
 	//Turn off animation
 	self->s.frame = self->startFrame = self->endFrame = 0;

@@ -1985,7 +1985,7 @@ void WP_BorgAssimilate(gentity_t *borg)
 	{
 		//You've been assimilated!
 
-		float damage = ( g_spskill->integer == 2 ) ? 5.0f : 1.0f;
+		float damage = ( borg->s.number == 0 ) ? 22.0f : ( ( g_spskill->integer == 2 ) ? 5.0f : 1.0f );
 
 		G_Damage( traceEnt, borg, borg, _forward, tr.endpos, damage, DAMAGE_NO_KNOCKBACK, MOD_ASSIMILATE );
 	}
@@ -2728,7 +2728,8 @@ void WP_KnifeSwing( gentity_t *ent )
 	if ( tr_ent && tr_ent->takedamage )
 	{
 		G_Sound( tr_ent, G_SoundIndex( va("sound/enemies/harvester/stab%d", Q_irand(1, 3)) ) );
-		G_Damage( tr_ent, ent, ent, _forward, tr.endpos, (g_spskill->integer*2)+1, DAMAGE_NO_KNOCKBACK, MOD_MELEE );
+		int dmg = ( ent->s.number == 0 ) ? 25 : ( (g_spskill->integer*2)+1 );
+		G_Damage( tr_ent, ent, ent, _forward, tr.endpos, dmg, DAMAGE_NO_KNOCKBACK, MOD_MELEE );
 	}
 }
 

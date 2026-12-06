@@ -302,6 +302,7 @@ extern qboolean	missionInfo_Updated;
 #define OBJECTIVE_STAT_PENDING		0
 #define OBJECTIVE_STAT_SUCCEEDED	1
 #define OBJECTIVE_STAT_FAILED		2
+#define OBJECTIVE_STAT_KILLED		3	// OpenHazard: Foster mercy-killed in borg3 (single-digit for g_session var+=4)
 
 #define MAX_TACTICAL_TXT 512
 

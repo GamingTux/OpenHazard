@@ -177,9 +177,21 @@ void Cmd_Give_f (gentity_t *ent)
 		return;
 	}
 
+	if ( Q_stricmp(name, "bonusweapons") == 0 )
+	{
+		extern void OH_Restored_GiveBonusWeapons( gentity_t *ent );
+		OH_Restored_GiveBonusWeapons( ent );
+		return;
+	}
+
 	if ( Q_stricmp(name, "eweaps") == 0)	//for developing, gives you all the weapons, including enemy
 	{
-		ent->client->ps.stats[STAT_WEAPONS] = (unsigned)(1 << WP_NUM_WEAPONS) - ( 1 << WP_NONE ); // NOTE: this wasn't giving the last weapon in the list
+		unsigned int mask = 0;
+		for ( i = FIRST_WEAPON; i < WP_NUM_WEAPONS; i++ )
+		{
+			mask |= ( 1u << i );
+		}
+		ent->client->ps.stats[STAT_WEAPONS] = (int)mask;
 		if (!give_all)
 			return;
 	}
